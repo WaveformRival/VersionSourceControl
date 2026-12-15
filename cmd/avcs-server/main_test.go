@@ -162,7 +162,7 @@ func TestCommandsThatNeedAConfigReadIt(t *testing.T) {
 	good := writeConfig(t, "")
 	bad := writeConfig(t, "[server]\nlisen = \"x\"\n")
 	for _, c := range commands {
-		if !c.usesConfig {
+		if !c.usesConfig || c.name == cmdCertInfo { // cert-info is a real command: see certinfo_test.go
 			continue
 		}
 		args := map[string][]string{

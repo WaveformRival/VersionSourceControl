@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
+	"avcs/internal/clock"
 	"avcs/internal/server/config"
 	"avcs/pkg/brand"
 )
@@ -27,6 +29,15 @@ type app struct {
 	stdout, stderr io.Writer
 	// defaultConfigPath returns the file used when --config is not given.
 	defaultConfigPath func() (string, error)
+	// clock is the source of time; nil means the system clock.
+	clock clock.Clock
+}
+
+func (a *app) now() time.Time {
+	if a.clock == nil {
+		return clock.Real{}.Now()
+	}
+	return a.clock.Now()
 }
 
 // run executes the command line and returns the process exit code.
@@ -93,8 +104,11 @@ func (e errNotImplemented) Error() string {
 }
 
 // execute runs a command. The configuration is already loaded and valid.
-func (a *app) execute(inv *invocation, _ *config.Config) error {
-	// run, init, cert-info and reset-password come with T1.2–T1.x; install,
+func (a *app) execute(inv *invocation, cfg *config.Config) error {
+	if inv.Command == cmdCertInfo {
+		return a.certInfo(cfg)
+	}
+	// run, init and reset-password come with the next tasks of phase 1; install,
 	// uninstall, start, stop, backup, fsck and gc are stubs of the later phases.
 	return errNotImplemented{command: inv.Command}
 }

@@ -2,26 +2,111 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"avcs/internal/server/config"
 	"avcs/pkg/brand"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	a := &app{stdout: os.Stdout, stderr: os.Stderr, defaultConfigPath: config.DefaultPath}
+	os.Exit(a.run(os.Args[1:]))
+}
+
+// Exit codes (07 §3).
+const (
+	exitOK    = 0
+	exitError = 1
+)
+
+// app is the command line of the server with its streams, so that tests can drive it.
+type app struct {
+	stdout, stderr io.Writer
+	// defaultConfigPath returns the file used when --config is not given.
+	defaultConfigPath func() (string, error)
 }
 
 // run executes the command line and returns the process exit code.
-func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		if _, err := fmt.Fprintln(stdout, brand.VersionString(brand.ServerName)); err != nil {
-			return 1
+func (a *app) run(args []string) int {
+	inv, err := parseArgs(args)
+	if err != nil {
+		var ue *usageError
+		if errors.As(err, &ue) {
+			a.errorf("%v\n\n%s", ue, usageText())
+		} else {
+			a.errorf("%v", err)
 		}
-		return 0
+		return exitError
 	}
-	// The usage text is best effort: there is nothing to do if stderr is closed.
-	_, _ = fmt.Fprintf(stderr, "usage: %s version\n", brand.ServerName)
-	return 2
+
+	switch inv.Command {
+	case cmdHelp:
+		return a.printf(a.stdout, "%s", usageText())
+	case cmdVersion:
+		return a.printf(a.stdout, "%s\n", brand.VersionString(brand.ServerName))
+	}
+
+	var cfg config.Config
+	if commandSpec(inv.Command).usesConfig {
+		cfg, err = a.loadConfig(inv)
+		if err != nil {
+			a.errorf("%v", err)
+			return exitError
+		}
+	}
+	if err := a.execute(inv, &cfg); err != nil {
+		a.errorf("%v", err)
+		return exitError
+	}
+	return exitOK
+}
+
+func commandSpec(name string) *spec {
+	for i := range commands {
+		if commands[i].name == name {
+			return &commands[i]
+		}
+	}
+	return &spec{}
+}
+
+// loadConfig reads the file of --config or the default one.
+func (a *app) loadConfig(inv *invocation) (config.Config, error) {
+	path := inv.ConfigPath
+	if path == "" {
+		var err error
+		if path, err = a.defaultConfigPath(); err != nil {
+			return config.Config{}, err
+		}
+	}
+	return config.Load(path)
+}
+
+// errNotImplemented is returned by the commands of the later tasks of the plan.
+type errNotImplemented struct{ command string }
+
+func (e errNotImplemented) Error() string {
+	return fmt.Sprintf("команда %q ещё не реализована", e.command)
+}
+
+// execute runs a command. The configuration is already loaded and valid.
+func (a *app) execute(inv *invocation, _ *config.Config) error {
+	// run, init, cert-info and reset-password come with T1.2–T1.x; install,
+	// uninstall, start, stop, backup, fsck and gc are stubs of the later phases.
+	return errNotImplemented{command: inv.Command}
+}
+
+// errorf prints an error to stderr. There is nothing to do if stderr is closed.
+func (a *app) errorf(format string, args ...any) {
+	_, _ = fmt.Fprintf(a.stderr, "ошибка: "+format+"\n", args...)
+}
+
+func (a *app) printf(w io.Writer, format string, args ...any) int {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
+		return exitError
+	}
+	return exitOK
 }

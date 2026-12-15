@@ -3,10 +3,12 @@ module avcs
 go 1.27
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/klauspost/compress v1.21.0
 	github.com/restic/chunker v0.5.0
+	github.com/robfig/cron/v3 v3.0.1
 	github.com/stretchr/testify v1.12.1
 	github.com/zeebo/blake3 v0.3.0
 	golang.org/x/sys v0.51.0

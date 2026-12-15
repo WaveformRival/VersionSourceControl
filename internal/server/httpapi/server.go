@@ -51,6 +51,10 @@ type Opts struct {
 	// BodyLimit is the largest request body in bytes. Zero means
 	// limits.max_json_body_mb, a negative value means no limit (streams and chunks).
 	BodyLimit int64
+	// AllowPasswordChange lets a user whose password is temporary
+	// (must_change_password) call the route. Every other route answers
+	// PASSWORD_CHANGE_REQUIRED to them (03 §4).
+	AllowPasswordChange bool
 }
 
 // Deps are the dependencies of the server.
@@ -150,6 +154,10 @@ func (s *Server) route(opts Opts, h Handler) http.Handler {
 					return err
 				}
 				r = r2
+				// A temporary password opens only the routes that let the user change it.
+				if p, _ := PrincipalFrom(r.Context()); p != nil && p.MustChangePassword && !opts.AllowPasswordChange {
+					return apierr.NewPasswordChangeRequired()
+				}
 			}
 			if limit > 0 {
 				if r.ContentLength > limit {

@@ -180,6 +180,9 @@ func TestCommandsThatNeedAConfigReadIt(t *testing.T) {
 			require.Contains(t, r.stderr, "неизвестный ключ")
 			require.NotContains(t, r.stderr, "ещё не реализована", "the config is checked first")
 		})
+		if c.name == cmdInit || c.name == cmdResetPassword {
+			continue // real commands: see setup_test.go (the default data_dir must not be touched by a test)
+		}
 		t.Run(c.name+" with a good config reaches the command", func(t *testing.T) {
 			r := exec(t, "", append(args, "--config", good)...)
 			require.Equal(t, 1, r.code)
@@ -223,8 +226,9 @@ func TestServiceCommandsDoNotReadTheConfig(t *testing.T) {
 }
 
 func TestPasswordIsNotEchoed(t *testing.T) {
-	good := writeConfig(t, "")
+	good, _ := certConfig(t, "") // data_dir is a temporary directory
 	r := exec(t, "", "init", "--admin-login", "admin", "--admin-password", "very-secret-pass", "--config", good)
+	require.Equal(t, 0, r.code, r.stderr)
 	require.NotContains(t, r.stdout+r.stderr, "very-secret-pass")
 }
 

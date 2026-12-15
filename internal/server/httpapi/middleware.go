@@ -191,8 +191,12 @@ func (s *Server) drainingMiddleware(next http.Handler) http.Handler {
 
 // Principal is the user that a token belongs to.
 type Principal struct {
-	UserID  int64
-	IsAdmin bool
+	UserID int64
+	// TokenID is the id of the token of the request (logout and the change of
+	// the password need it).
+	TokenID            int64
+	IsAdmin            bool
+	MustChangePassword bool
 }
 
 // PrincipalFrom returns the authenticated user of the request, if any.

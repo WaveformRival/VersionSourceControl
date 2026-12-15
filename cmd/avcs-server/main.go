@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	a := &app{stdout: os.Stdout, stderr: os.Stderr, defaultConfigPath: config.DefaultPath}
+	a := &app{stdout: os.Stdout, stderr: os.Stderr, defaultConfigPath: config.DefaultPath, hostname: os.Hostname}
 	os.Exit(a.run(os.Args[1:]))
 }
 
@@ -31,6 +31,8 @@ type app struct {
 	defaultConfigPath func() (string, error)
 	// clock is the source of time; nil means the system clock.
 	clock clock.Clock
+	// hostname returns the name of the computer for the certificate (os.Hostname in production).
+	hostname func() (string, error)
 }
 
 func (a *app) now() time.Time {
@@ -105,11 +107,16 @@ func (e errNotImplemented) Error() string {
 
 // execute runs a command. The configuration is already loaded and valid.
 func (a *app) execute(inv *invocation, cfg *config.Config) error {
-	if inv.Command == cmdCertInfo {
+	switch inv.Command {
+	case cmdCertInfo:
 		return a.certInfo(cfg)
+	case cmdInit:
+		return a.initServer(inv, cfg)
+	case cmdResetPassword:
+		return a.resetPassword(inv, cfg)
 	}
-	// run, init and reset-password come with the next tasks of phase 1; install,
-	// uninstall, start, stop, backup, fsck and gc are stubs of the later phases.
+	// run comes with a later task; install, uninstall, start, stop, backup, fsck
+	// and gc are stubs of the later phases.
 	return errNotImplemented{command: inv.Command}
 }
 

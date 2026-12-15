@@ -1,0 +1,79 @@
+# Single entry point for building and testing AVCS (see docs/plan/01-architecture.md §7).
+version: '3'
+
+env:
+  CGO_ENABLED: '0'
+
+vars:
+  # Override on the command line: task build:server VER=1.0.0
+  VER: '{{.VER | default "0.0.0-dev"}}'
+  LDFLAGS: '-s -w -X avcs/pkg/brand.Version={{.VER}}'
+  GOIMPORTS: 'golang.org/x/tools/cmd/goimports@v0.54.0'
+
+tasks:
+  fmt:
+    desc: Format Go (gofmt, goimports) and the frontend (prettier, when it exists)
+    cmds:
+      - gofmt -w .
+      - go run {{.GOIMPORTS}} -local avcs -w .
+      - cmd: cd desktop/frontend && npx --no-install prettier --write src
+        if: '[ -f desktop/frontend/package.json ]'
+
+  lint:
+    desc: Lint Go (golangci-lint) and the frontend (eslint, tsc; when it exists)
+    cmds:
+      - golangci-lint run ./...
+      - cmd: cd desktop/frontend && npx --no-install eslint src && npx --no-install tsc --noEmit
+        if: '[ -f desktop/frontend/package.json ]'
+
+  test:
+    desc: Run unit tests
+    cmds:
+      - go test ./...
+
+  test:integration:
+    desc: Run integration tests (Windows only)
+    platforms: [windows]
+    cmds:
+      - go test -tags integration ./...
+
+  build:server:
+    desc: Build avcs-server for Windows and Linux into dist/
+    cmds:
+      - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-server.exe ./cmd/avcs-server
+      - GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-server-linux-amd64 ./cmd/avcs-server
+
+  build:agent:
+    desc: Build avcs-agent (Windows GUI subsystem, no console window) into dist/
+    cmds:
+      - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}} -H windowsgui" -o dist/avcs-agent.exe ./cmd/avcs-agent
+
+  build:dev:
+    desc: Build the internal avcs-dev utility into dist/
+    cmds:
+      - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-dev.exe ./cmd/avcs-dev
+
+  desktop:dev:
+    desc: Run the desktop app in dev mode (wails3 dev)
+    cmds:
+      - echo "not implemented yet"; exit 1
+
+  desktop:build:
+    desc: Build the desktop app (wails3 build)
+    cmds:
+      - echo "not implemented yet"; exit 1
+
+  desktop:test:
+    desc: Run desktop frontend tests (vitest run)
+    cmds:
+      - echo "not implemented yet"; exit 1
+
+  plugin:build:
+    desc: Build the UE plugin, e.g. task plugin:build UE=5.8
+    cmds:
+      - echo "not implemented yet"; exit 1
+
+  installer:
+    desc: Build everything and run Inno Setup
+    cmds:
+      - echo "not implemented yet"; exit 1

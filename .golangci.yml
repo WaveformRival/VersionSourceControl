@@ -1,0 +1,35 @@
+version: "2"
+
+run:
+  go: "1.27"
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - misspell
+    - gosec
+    - revive
+  settings:
+    misspell:
+      locale: US
+  exclusions:
+    rules:
+      # Tests may use weak randomness, fixed paths and permissive file modes.
+      - path: _test\.go
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - avcs

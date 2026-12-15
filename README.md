@@ -1,0 +1,63 @@
+# AVCS — ArchViz Version Control System
+
+Централизованная система контроля версий для студий архитектурной визуализации на Unreal Engine. Состоит из сервера (`avcs-server`), фонового агента (`avcs-agent`), десктоп-клиента (`avcs-desktop`) и плагина Revision Control для UE (`AVCSSourceControl`).
+
+Все требования лежат в [`docs/plan/`](docs/plan/00-overview.md). Правила работы ИИ-разработчика — в [`CLAUDE.md`](CLAUDE.md). Ход выполнения — в [`docs/plan/PROGRESS.md`](docs/plan/PROGRESS.md).
+
+## Требования к окружению
+
+Подробности и обоснование — в [`docs/plan/01-architecture.md`](docs/plan/01-architecture.md) §4.1. Точные версии, с которыми ведётся разработка, записаны в [`docs/plan/DECISIONS.md`](docs/plan/DECISIONS.md).
+
+| Инструмент | Версия | Нужен для |
+|---|---|---|
+| Go | 1.27.x | сервер, агент, backend Desktop, `avcs-dev` |
+| Task (go-task) | v3 | `Taskfile.yml` — единая точка сборки и тестов |
+| golangci-lint | v2 | линтер |
+| Git | любая актуальная | система контроля версий репозитория |
+| Node.js | LTS ≥ 24 | сборка фронтенда Desktop (фаза 4) |
+| Wails CLI (`wails3`) | та же версия, что модуль `github.com/wailsapp/wails/v3` | Desktop (фаза 4) |
+| Visual Studio 2022 | 17.x, нагрузка «Разработка игр на C++» | плагин UE (фаза 5) |
+| Unreal Engine | 5.5, 5.6, 5.7, 5.8 (Launcher-сборки) | плагин UE (фаза 5) |
+| Inno Setup | 6.x | установщик клиента (фаза 7) |
+| Docker | любая актуальная | образ сервера (опционально) |
+
+Сборка ведётся без CGO (`CGO_ENABLED=0`). Агент, Desktop и плагин работают только в Windows 10/11 x64; сервер — в Windows Server 2019+ или Linux x64.
+
+Установка инструментов на Windows одной командой:
+
+```powershell
+winget install --id GoLang.Go -e
+winget install --id Git.Git -e
+winget install --id Task.Task -e
+winget install --id GolangCI.golangci-lint -e
+```
+
+## Сборка
+
+Всё выполняется через `Taskfile.yml`. Результаты сборки попадают в `dist/`.
+
+```powershell
+task build:server    # dist/avcs-server.exe и dist/avcs-server-linux-amd64
+task build:agent     # dist/avcs-agent.exe (без окна консоли)
+task build:dev       # dist/avcs-dev.exe
+```
+
+Версия продукта подставляется через `-ldflags`; по умолчанию `0.0.0-dev`. Свою версию можно передать так:
+
+```powershell
+task build:server VER=1.0.0
+.\dist\avcs-server.exe version
+```
+
+Задачи Desktop, плагина и установщика (`desktop:*`, `plugin:build`, `installer`) пока не реализованы: они печатают `not implemented yet` и завершаются с кодом 1.
+
+## Тесты и проверки
+
+```powershell
+task fmt                # gofmt, goimports (и prettier для фронтенда, когда он появится)
+task lint               # golangci-lint (и eslint, tsc для фронтенда)
+task test               # юнит-тесты: go test ./...
+task test:integration   # интеграционные тесты (только Windows)
+```
+
+Перед завершением любой задачи плана должны проходить `task fmt`, `task lint` и `task test`.

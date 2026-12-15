@@ -1,0 +1,27 @@
+# Build output
+dist/
+*.exe
+desktop/build/bin/
+
+# Dependencies
+node_modules/
+
+# Test artefacts and generated projects
+**/testdata/tmp/
+coverage.out
+*.test
+
+# Local databases (never commit server or agent state)
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets, keys and certificates
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# Local tool settings
+.claude/settings.local.json

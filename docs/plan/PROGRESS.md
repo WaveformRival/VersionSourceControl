@@ -9,7 +9,7 @@
 | T0.3 chunker | готова | 2026-12-15 | см. `git log` (`T0.3: ...`) | Подключён restic/chunker v0.5.0. Используется `BaseChunker.NextSplitPoint` без внутреннего буфера библиотеки; результат границ совпадает с эталонным `chunker.New` (тест). Вставка 1 байта в 50 МиБ: 97.6% чанков переиспользовано. `BenchmarkSplit` 1 ГиБ: 640 МБ/с |
 | T0.4 compress | готова | 2026-12-15 | см. `git log` (`T0.4: ...`) | Подключён klauspost/compress v1.21.0. Пулы `sync.Pool` для энкодеров, декодеров и буфера пробного сжатия: `Encode` = 1 аллокация (0 для несжимаемых данных), `Decode` = 1; новый энкодер на вызов — 48. Лимит распаковки и `MaxRawSize` — в `DECISIONS.md`. Список расширений без сжатия (`.png` и др.) относится к агенту (T3.10) |
 | T0.5 paths | готова | 2026-12-15 | см. `git log` (`T0.5: ...`) | `Validate`, `PathKey`, `FromOS`, `ToOS`, тип `InvalidPathError` с причинами `Reason*`. 70 табличных случаев `Validate`, плюс таблицы `FromOS`/`ToOS`, round-trip и `FuzzValidate` (20 с, 8.4 млн запусков без находок). Правила Windows реализованы независимо от ОС хоста — см. `DECISIONS.md` |
-| T0.6 ignore, lockpolicy | не начата | | | |
+| T0.6 ignore, lockpolicy | готова | 2026-12-15 | см. `git log` (`T0.6: ...`) | Подключён go-git v5.19.4 (только `gitignore`). Тесты сверяют `DefaultUETemplate`, `DefaultLockable`, `DefaultText` с текстом `02` слово в слово. Сопоставление написано поверх `ParsePattern`/`Match` — отличия от готового `Matcher` в `DECISIONS.md`. `Match` по `DefaultLockable` ≈ 0.75 мкс, по шаблону UE ≈ 1.4 мкс на путь. В `lockpolicy` добавлен `LooksLikeText` (02 §8.1) |
 | T0.7 frames | не начата | | | |
 | T0.8 pkg/api | не начата | | | |
 | T0.9 rpcproto, agentclient | не начата | | | |

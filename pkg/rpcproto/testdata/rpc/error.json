@@ -1,0 +1,8 @@
+{
+  "code": "WORKSPACE_BUSY",
+  "message": "Операция уже выполняется",
+  "details": {
+    "kind": "sync.run",
+    "op_id": "op-1"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "ops": [
+    {
+      "op_id": "op-1",
+      "kind": "sync.run",
+      "workspace_id": "6f1c2a52-0000-4000-8000-000000000001",
+      "started_at": "2026-12-15T10:00:00Z",
+      "progress": {
+        "op_id": "op-1",
+        "stage": "upload",
+        "message": "Отправка: Villa.umap",
+        "files_done": 3,
+        "files_total": 10,
+        "bytes_done": 1048576,
+        "bytes_total": 734003200
+      }
+    },
+    {
+      "op_id": "op-2",
+      "kind": "commit.create",
+      "workspace_id": "6f1c2a52-0000-4000-8000-000000000001",
+      "started_at": "2026-12-15T10:00:00Z",
+      "progress": null
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "matching": 100,
+  "differing": 3,
+  "local_only": 5,
+  "server_only": 2,
+  "upload_bytes_estimate": 1048576
+}

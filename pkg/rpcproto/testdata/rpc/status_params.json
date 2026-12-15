@@ -1,0 +1,10 @@
+{
+  "workspace_id": "6f1c2a52-0000-4000-8000-000000000001",
+  "paths": [
+    "Content/Maps"
+  ],
+  "recursive": true,
+  "only_interesting": true,
+  "include_history": true,
+  "history_limit": 50
+}

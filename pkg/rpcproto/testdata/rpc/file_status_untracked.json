@@ -1,0 +1,18 @@
+{
+  "path": "Content/__ExternalActors__/Maps/L1/A/BC/0123.uasset",
+  "abs_path": "D:\\Projects\\Villa\\Content\\__ExternalActors__\\Maps\\L1\\A\\BC\\0123.uasset",
+  "local": "added",
+  "remote": "none",
+  "tracked": false,
+  "lockable": true,
+  "text": false,
+  "lock": null,
+  "have_commit": null,
+  "head_commit": null,
+  "size": 2048,
+  "readonly": false,
+  "conflict": null,
+  "ofpa": {
+    "level": "/Game/Maps/L1"
+  }
+}

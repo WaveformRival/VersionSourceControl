@@ -1,0 +1,37 @@
+{
+  "id": "6f1c2a52-0000-4000-8000-000000000001",
+  "name": "Villa",
+  "root_path": "D:\\Projects\\Villa",
+  "server_url": "https://vcs:7443",
+  "repo": "villa-sochi",
+  "branch": "main",
+  "user_login": "ivan",
+  "head_commit": 124,
+  "incoming_count": 3,
+  "change_count": 5,
+  "conflict_count": 0,
+  "excluded_count": 1,
+  "my_locks_count": 2,
+  "connection": "online",
+  "scan_state": "idle",
+  "last_scan_at": "2026-12-15T10:00:00Z",
+  "enforce_readonly": true,
+  "lockable_patterns": [
+    "*.uasset",
+    "*.umap"
+  ],
+  "problems": [
+    {
+      "path": "Content/aux.uasset",
+      "kind": "invalid_path",
+      "message": "Недопустимый путь"
+    }
+  ],
+  "busy_op": {
+    "op_id": "op-1",
+    "kind": "sync.run"
+  },
+  "warnings": [
+    "network_drive"
+  ]
+}

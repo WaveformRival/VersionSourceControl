@@ -1,0 +1,12 @@
+{
+  "server_url": "https://vcs:7443",
+  "event": {
+    "id": 98766,
+    "type": "branch.deleted",
+    "repo": "villa-sochi",
+    "at": "2026-12-15T10:00:00Z",
+    "data": {
+      "branch": "dev"
+    }
+  }
+}

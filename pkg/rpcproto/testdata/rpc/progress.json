@@ -1,0 +1,9 @@
+{
+  "op_id": "op-1",
+  "stage": "upload",
+  "message": "Отправка: Villa.umap",
+  "files_done": 3,
+  "files_total": 10,
+  "bytes_done": 1048576,
+  "bytes_total": 734003200
+}

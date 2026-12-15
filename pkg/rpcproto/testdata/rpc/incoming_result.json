@@ -1,0 +1,12 @@
+{
+  "head_commit": 124,
+  "items": [
+    {
+      "path": "Content/A.uasset",
+      "action": "modify",
+      "size": 1024,
+      "commit_id": 124,
+      "conflict": false
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "autostart": true,
+  "transfer_parallelism": 8,
+  "bandwidth_limit_mbps": 0,
+  "full_rescan_minutes": 10,
+  "notifications": true
+}

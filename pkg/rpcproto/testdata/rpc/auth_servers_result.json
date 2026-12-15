@@ -1,0 +1,29 @@
+{
+  "servers": [
+    {
+      "url": "https://vcs:7443",
+      "name": "Studio VCS",
+      "server_id": "uuid",
+      "login": "ivan",
+      "user": {
+        "id": 3,
+        "login": "ivan",
+        "display_name": "Иван Петров",
+        "email": "",
+        "is_admin": false,
+        "disabled": false,
+        "must_change_password": false,
+        "created_at": "2026-12-15T10:00:00Z"
+      },
+      "state": "online"
+    },
+    {
+      "url": "https://new:7443",
+      "name": "",
+      "server_id": "",
+      "login": "",
+      "user": null,
+      "state": "auth_required"
+    }
+  ]
+}

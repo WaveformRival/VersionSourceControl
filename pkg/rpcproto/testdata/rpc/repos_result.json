@@ -1,0 +1,21 @@
+{
+  "repos": [
+    {
+      "id": 1,
+      "name": "villa-sochi",
+      "description": "",
+      "default_branch": "main",
+      "archived": false,
+      "created_at": "2026-12-15T10:00:00Z",
+      "my_role": "writer",
+      "settings": {
+        "lockable_patterns": [
+          "*.uasset"
+        ],
+        "text_patterns": [],
+        "enforce_readonly": true,
+        "max_file_size_mb": 51200
+      }
+    }
+  ]
+}

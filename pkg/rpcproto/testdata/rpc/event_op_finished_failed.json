@@ -1,0 +1,11 @@
+{
+  "op_id": "op-1",
+  "kind": "sync.run",
+  "workspace_id": "6f1c2a52-0000-4000-8000-000000000001",
+  "ok": false,
+  "error": {
+    "code": "CANCELLED",
+    "message": "Операция отменена",
+    "details": {}
+  }
+}

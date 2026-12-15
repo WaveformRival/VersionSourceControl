@@ -1,0 +1,11 @@
+{
+  "server_url": "https://vcs:7443",
+  "method": "GET",
+  "path": "/api/v1/admin/status",
+  "query": {
+    "limit": "20"
+  },
+  "body": {
+    "kind": "gc"
+  }
+}

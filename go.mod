@@ -3,11 +3,13 @@ module avcs
 go 1.27
 
 require (
+	github.com/Microsoft/go-winio v0.6.4
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/klauspost/compress v1.21.0
 	github.com/restic/chunker v0.5.0
 	github.com/stretchr/testify v1.12.1
 	github.com/zeebo/blake3 v0.3.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -16,6 +18,5 @@ require (
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )

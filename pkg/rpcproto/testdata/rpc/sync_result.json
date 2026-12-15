@@ -1,0 +1,17 @@
+{
+  "downloaded": 10,
+  "deleted": 2,
+  "bytes": 1048576,
+  "conflicts": [
+    "Config/DefaultEngine.ini"
+  ],
+  "failed": [
+    {
+      "path": "Content/B.uasset",
+      "code": "FILE_IN_USE",
+      "message": "Файл используется"
+    }
+  ],
+  "head_commit": 124,
+  "up_to_date": false
+}

@@ -16,6 +16,9 @@ const (
 	HeaderWorkspaces = "X-AVCS-Workspaces"
 )
 
+// APIVersion is the version of the REST API: the number in the path /api/v1.
+const APIVersion = 1
+
 // ServerInfo is the response of GET /server/info (03 §4).
 type ServerInfo struct {
 	Product          string    `json:"product"`

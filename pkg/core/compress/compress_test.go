@@ -302,3 +302,22 @@ func TestEncodeZstdAlwaysCompresses(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "[]", string(in))
 }
+
+func TestDecodeFrame(t *testing.T) {
+	for _, n := range []int{0, 2, 100, 5000, 1 << 20} {
+		raw := bytes.Repeat([]byte("ab"), n/2)
+		packed, err := EncodeZstd(raw)
+		require.NoError(t, err)
+		got, err := DecodeFrame(packed)
+		require.NoError(t, err, n)
+		require.Equal(t, len(raw), len(got), n)
+	}
+	_, err := DecodeFrame([]byte("not zstd at all"))
+	require.ErrorIs(t, err, ErrCorrupt)
+
+	// A frame that expands beyond MaxRawSize is refused while decoding.
+	big, err := EncodeZstd(make([]byte, MaxRawSize+1))
+	require.NoError(t, err)
+	_, err = DecodeFrame(big)
+	require.ErrorIs(t, err, ErrRawSize)
+}

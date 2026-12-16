@@ -65,6 +65,18 @@ var (
 		}
 		return d
 	}}
+	// frameDecoderPool serves DecodeFrame for frames of unknown size: the
+	// decoder itself refuses output beyond MaxRawSize.
+	frameDecoderPool = sync.Pool{New: func() any {
+		d, err := zstd.NewReader(nil,
+			zstd.WithDecoderConcurrency(1),
+			zstd.WithDecoderMaxMemory(MaxRawSize),
+		)
+		if err != nil {
+			return err
+		}
+		return d
+	}}
 	// scratchPool holds buffers for trial compression, so that an input that
 	// does not compress well costs no allocation.
 	scratchPool = sync.Pool{New: func() any { return new([]byte) }}
@@ -133,6 +145,36 @@ func Decode(stored []byte, code int, rawSize int) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("%w: %d", ErrUnknownCode, code)
 	}
+}
+
+// DecodeFrame decodes a single zstd frame that is stored without a separate
+// size, such as the trees of 02 §5.3. The encoder omits the content size of
+// small frames, so the size is taken from the header when it is there and is
+// otherwise bounded by MaxRawSize while decoding.
+func DecodeFrame(stored []byte) ([]byte, error) {
+	var h zstd.Header
+	if err := h.Decode(stored); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCorrupt, err)
+	}
+	if h.HasFCS {
+		if h.FrameContentSize > MaxRawSize {
+			return nil, fmt.Errorf("%w: invalid size %d", ErrRawSize, h.FrameContentSize)
+		}
+		return decodeZstd(stored, int(h.FrameContentSize))
+	}
+	dec, ok := frameDecoderPool.Get().(*zstd.Decoder)
+	if !ok {
+		return nil, errors.New("create zstd decoder")
+	}
+	defer frameDecoderPool.Put(dec)
+	out, err := dec.DecodeAll(stored, nil)
+	switch {
+	case errors.Is(err, zstd.ErrDecoderSizeExceeded), errors.Is(err, zstd.ErrFrameSizeExceeded):
+		return nil, fmt.Errorf("%w: %w", ErrRawSize, err)
+	case err != nil:
+		return nil, fmt.Errorf("%w: %w", ErrCorrupt, err)
+	}
+	return out, nil
 }
 
 func decodeZstd(stored []byte, rawSize int) ([]byte, error) {

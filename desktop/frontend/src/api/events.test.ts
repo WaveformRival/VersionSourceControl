@@ -66,3 +66,9 @@ test('progress is kept until the operation ends', () => {
   handler.event('op_finished', { op_id: 'op' })
   expect(useOps.getState().ops).toEqual({})
 })
+
+test('the end of an operation asks for the working copies again', () => {
+  const { handler, invalidated } = setup()
+  handler.event('op_finished', { op_id: 'op' })
+  expect(invalidated('workspaces')).toBe(1)
+})

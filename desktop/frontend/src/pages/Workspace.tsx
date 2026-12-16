@@ -12,6 +12,7 @@ import { RemoveWorkspaceDialog } from '../components/RemoveWorkspaceDialog'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
 import { tabs, useRouter, type Tab } from '../router'
+import { Changes } from './Changes'
 import { Stub } from './Stub'
 
 function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
@@ -108,7 +109,7 @@ export function Workspace({ id, tab }: { id?: string; tab: Tab }) {
         ))}
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
-        <Stub />
+        {tab === 'changes' ? <Changes key={workspace.id} workspace={workspace} /> : <Stub />}
       </div>
     </div>
   )

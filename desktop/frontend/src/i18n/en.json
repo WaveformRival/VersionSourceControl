@@ -8,7 +8,9 @@
   "common": {
     "loading": "Loading…",
     "cancel": "Cancel",
-    "later": "This section comes in a later version"
+    "later": "This section comes in a later version",
+    "close": "Close",
+    "more": "and {{count}} more"
   },
   "sidebar": {
     "workspaces": "Working copies",
@@ -197,5 +199,76 @@
     "changes": "Changes not sent: {{count}}",
     "locks": "Your locks ({{count}}) stay on the server",
     "confirm": "Remove"
+  },
+  "fileStatus": {
+    "added": "Added",
+    "modified": "Modified",
+    "deleted": "Deleted",
+    "conflicted": "Conflict",
+    "excluded": "Excluded"
+  },
+  "lock": {
+    "mine": "Locked by you",
+    "elsewhere": "Locked by you on another PC ({{host}})",
+    "other": "Locked by {{name}} ({{host}})"
+  },
+  "conflict": {
+    "both_modified": "changed here and on the server",
+    "modified_vs_deleted": "changed here, deleted on the server",
+    "deleted_vs_modified": "deleted here, changed on the server",
+    "both_added": "added here and on the server"
+  },
+  "changes": {
+    "search": "Search by path",
+    "selectAll": "Select all",
+    "selectNone": "Clear all",
+    "grouping": "Grouping",
+    "group": {
+      "list": "List",
+      "folders": "By folders",
+      "levels": "By levels"
+    },
+    "empty": "No changes",
+    "conflicts": "Conflicts",
+    "excluded": "Excluded",
+    "resolve": "Resolve…",
+    "actors": "Actors of level {{level}}",
+    "outdatedMark": "The server has a newer version",
+    "message": "Description of the changes",
+    "keepLocks": "Keep the locks after sending",
+    "send": "Send ({{n}})",
+    "outdated": "Outdated files: {{count}}. Get the latest versions first",
+    "receive": "Get the selected",
+    "receiveAndSend": "Get and retry",
+    "received": "Received {{downloaded}}, deleted {{deleted}}",
+    "notReceived": "Not all files were received",
+    "gotConflicts": "New conflicts: {{count}}",
+    "sent": "Commit #{{id}} sent",
+    "locksReleased": "Nothing changed, locks released: {{count}}",
+    "notReverted": "Not all changes were undone"
+  },
+  "menu": {
+    "open": "Open",
+    "explorer": "Show in Explorer",
+    "history": "File history",
+    "revert": "Undo changes…",
+    "exclude": "Exclude",
+    "include": "Include",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "copy": "Copy path"
+  },
+  "revert": {
+    "title": "Undo changes (files: {{count}})?",
+    "lost": "Your changes of these files will be lost for good",
+    "newOnly": "These are new files, the server does not have them",
+    "added": "New files: {{count}}",
+    "exclude": "Exclude from commits (the files stay on the disk)",
+    "delete": "Delete the file from the disk",
+    "confirm": "Undo changes"
+  },
+  "unlockModified": {
+    "title": "Unlock changed files?",
+    "text": "You have changes that are not sent. Without the lock another member can change these files"
   }
 }

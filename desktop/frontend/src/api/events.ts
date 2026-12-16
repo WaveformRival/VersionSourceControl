@@ -68,6 +68,8 @@ export function createEventHandler({ queryClient, ops, notify }: EventDeps) {
           break
         case 'op_finished':
           ops.finished((data as OpFinishedEvent).op_id)
+          // A workspace_info sent while it ran says that the copy is busy.
+          invalidate(keys.workspaces)
           break
         case 'notification':
           notify(data as Notification)

@@ -102,6 +102,9 @@ func (s *Store) Path(repoUUID string, h hash.Hash) string {
 	return filepath.Join(s.objects, repoUUID, x[:2], x[2:4], x)
 }
 
+// ObjectsDir is the directory with the folders of the repositories.
+func (s *Store) ObjectsDir() string { return s.objects }
+
 // Info describes a stored chunk.
 type Info struct {
 	Hash        hash.Hash

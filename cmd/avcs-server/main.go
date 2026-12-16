@@ -114,9 +114,13 @@ func (a *app) execute(inv *invocation, cfg *config.Config) error {
 		return a.initServer(inv, cfg)
 	case cmdResetPassword:
 		return a.resetPassword(inv, cfg)
+	case cmdGC:
+		return a.gc(cfg)
+	case cmdFsck:
+		return a.fsck(inv, cfg)
 	}
-	// run comes with a later task; install, uninstall, start, stop, backup, fsck
-	// and gc are stubs of the later phases.
+	// run comes with a later task; install, uninstall, start, stop and backup
+	// are stubs of the later phases.
 	return errNotImplemented{command: inv.Command}
 }
 

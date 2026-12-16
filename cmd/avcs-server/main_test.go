@@ -180,8 +180,8 @@ func TestCommandsThatNeedAConfigReadIt(t *testing.T) {
 			require.Contains(t, r.stderr, "неизвестный ключ")
 			require.NotContains(t, r.stderr, "ещё не реализована", "the config is checked first")
 		})
-		if c.name == cmdInit || c.name == cmdResetPassword {
-			continue // real commands: see setup_test.go (the default data_dir must not be touched by a test)
+		if c.name == cmdInit || c.name == cmdResetPassword || c.name == cmdGC || c.name == cmdFsck {
+			continue // real commands: see setup_test.go and maintenance_test.go (the default data_dir must not be touched by a test)
 		}
 		t.Run(c.name+" with a good config reaches the command", func(t *testing.T) {
 			r := exec(t, "", append(args, "--config", good)...)
@@ -201,12 +201,12 @@ func TestMissingConfigFile(t *testing.T) {
 
 func TestDefaultConfigIsUsedWithoutTheFlag(t *testing.T) {
 	bad := writeConfig(t, "[log]\nlevel = \"loud\"\n")
-	r := exec(t, bad, "gc")
+	r := exec(t, bad, "backup")
 	require.Equal(t, 1, r.code)
 	require.Contains(t, r.stderr, "log.level")
 
 	good := writeConfig(t, "")
-	r = exec(t, good, "gc")
+	r = exec(t, good, "backup") // a command that is still a stub: gc and fsck would open the default data_dir
 	require.Contains(t, r.stderr, "ещё не реализована")
 }
 

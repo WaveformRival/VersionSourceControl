@@ -1,0 +1,198 @@
+package admin
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"time"
+
+	"avcs/internal/server/db"
+	"avcs/internal/server/events"
+	"avcs/pkg/api"
+	"avcs/pkg/core/hash"
+)
+
+// Ages of the things that GC deletes (02 §11).
+const (
+	UncommittedBlobAge = 7 * 24 * time.Hour
+	OrphanChunkAge     = 24 * time.Hour
+	LoginAttemptsAge   = 30 * 24 * time.Hour
+	ExpiredTokenAge    = 30 * 24 * time.Hour
+	gcBatch            = 1000
+)
+
+type chunkRef struct {
+	repoID int64
+	uuid   string
+	hash   hash.Hash
+	size   int64
+}
+
+// GC collects the garbage (02 §11) and returns the counts for jobs.result_json.
+func (s *Service) GC(ctx context.Context) (api.Object, error) {
+	now := s.clk.Now()
+	res := api.Object{}
+
+	// 1. Blobs that nobody committed for a week.
+	var blobs int64
+	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		cut := db.FormatTime(now.Add(-UncommittedBlobAge))
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM blob_chunks WHERE EXISTS (SELECT 1 FROM blobs b WHERE b.repo_id = blob_chunks.repo_id AND b.hash = blob_chunks.blob_hash
+			   AND b.committed = 0 AND b.created_at < ?)`, cut); err != nil {
+			return fmt.Errorf("delete the chunk lists of old blobs: %w", err)
+		}
+		r, err := tx.ExecContext(ctx, `DELETE FROM blobs WHERE committed = 0 AND created_at < ?`, cut)
+		if err != nil {
+			return fmt.Errorf("delete old blobs: %w", err)
+		}
+		blobs, err = r.RowsAffected()
+		return err
+	})
+	if err != nil {
+		return res, err
+	}
+	res["blobs_deleted"] = blobs
+
+	// 2. Chunks without a blob, a day old: rows first, files after.
+	var chunkCount, freed, fileErrors int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		batch, err := s.orphanChunks(ctx, now.Add(-OrphanChunkAge))
+		if err != nil {
+			return res, err
+		}
+		if len(batch) == 0 {
+			break
+		}
+		gone, err := s.deleteChunkRows(ctx, batch)
+		if err != nil {
+			return res, err
+		}
+		for _, c := range gone {
+			// A chunk that was uploaded again meanwhile has its row back: its file stays.
+			if back, err := s.hasRow(ctx, c); err != nil {
+				return res, err
+			} else if back {
+				continue
+			}
+			if err := os.Remove(s.chunks.Path(c.uuid, c.hash)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				fileErrors++
+				s.log.Warn("gc: a chunk file was not removed (fsck --fix removes it)", "chunk", c.hash.String(), "error", err)
+			}
+			chunkCount++
+			freed += c.size
+		}
+	}
+	res["chunks_deleted"] = chunkCount
+	res["bytes_freed"] = freed
+	res["file_errors"] = fileErrors
+
+	// 4. The tables that only grow.
+	evs, err := events.Cleanup(ctx, s.db, now, s.cfg.EventRetention())
+	if err != nil {
+		return res, err
+	}
+	res["events_deleted"] = evs
+	var attempts, tokens int64
+	err = s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, `DELETE FROM login_attempts WHERE at < ?`, db.FormatTime(now.Add(-LoginAttemptsAge)))
+		if err != nil {
+			return fmt.Errorf("delete old login attempts: %w", err)
+		}
+		if attempts, err = r.RowsAffected(); err != nil {
+			return err
+		}
+		r, err = tx.ExecContext(ctx, `DELETE FROM tokens WHERE expires_at < ?`, db.FormatTime(now.Add(-ExpiredTokenAge)))
+		if err != nil {
+			return fmt.Errorf("delete expired tokens: %w", err)
+		}
+		tokens, err = r.RowsAffected()
+		return err
+	})
+	if err != nil {
+		return res, err
+	}
+	res["login_attempts_deleted"] = attempts
+	res["tokens_deleted"] = tokens
+	return res, nil
+}
+
+func (s *Service) orphanChunks(ctx context.Context, before time.Time) ([]chunkRef, error) {
+	rows, err := s.db.Read(ctx).QueryContext(ctx,
+		`SELECT c.repo_id, r.uuid, c.hash, c.stored_size FROM chunks c JOIN repos r ON r.id = c.repo_id
+		  WHERE c.created_at < ? AND NOT EXISTS (SELECT 1 FROM blob_chunks b WHERE b.repo_id = c.repo_id AND b.chunk_hash = c.hash)
+		  LIMIT ?`, db.FormatTime(before), gcBatch)
+	if err != nil {
+		return nil, fmt.Errorf("find orphan chunks: %w", err)
+	}
+	defer func() { _ = rows.Close() }() // read-only cursor: Err reports failures
+	var out []chunkRef
+	for rows.Next() {
+		var (
+			c   chunkRef
+			raw []byte
+		)
+		if err := rows.Scan(&c.repoID, &c.uuid, &raw, &c.size); err != nil {
+			return nil, fmt.Errorf("scan an orphan chunk: %w", err)
+		}
+		if c.hash, err = toHash(raw); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find orphan chunks: %w", err)
+	}
+	return out, nil
+}
+
+// deleteChunkRows deletes the rows that are still orphans and returns them.
+func (s *Service) deleteChunkRows(ctx context.Context, batch []chunkRef) ([]chunkRef, error) {
+	var gone []chunkRef
+	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		gone = gone[:0]
+		for _, c := range batch {
+			// The check again: a blob may have been registered since the SELECT.
+			r, err := tx.ExecContext(ctx,
+				`DELETE FROM chunks WHERE repo_id = ? AND hash = ? AND NOT EXISTS
+				   (SELECT 1 FROM blob_chunks b WHERE b.repo_id = chunks.repo_id AND b.chunk_hash = chunks.hash)`, c.repoID, c.hash[:])
+			if err != nil {
+				return fmt.Errorf("delete the row of chunk %s: %w", c.hash, err)
+			}
+			if n, err := r.RowsAffected(); err != nil {
+				return err
+			} else if n > 0 {
+				gone = append(gone, c)
+			}
+		}
+		return nil
+	})
+	return gone, err
+}
+
+func (s *Service) hasRow(ctx context.Context, c chunkRef) (bool, error) {
+	var one int
+	err := s.db.Read(ctx).QueryRowContext(ctx, `SELECT 1 FROM chunks WHERE repo_id = ? AND hash = ?`, c.repoID, c.hash[:]).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check the row of chunk %s: %w", c.hash, err)
+	}
+	return true, nil
+}
+
+func toHash(b []byte) (hash.Hash, error) {
+	var h hash.Hash
+	if len(b) != len(h) {
+		return h, fmt.Errorf("a hash of %d bytes, want %d", len(b), len(h))
+	}
+	copy(h[:], b)
+	return h, nil
+}

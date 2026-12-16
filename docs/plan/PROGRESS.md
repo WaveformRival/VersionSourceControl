@@ -28,7 +28,7 @@
 | T2.6 Рабочие копии (реестр на сервере) | готова | 2026-12-16 | см. `git log` (`T2.6: ...`) | `internal/server/workspaces` и маршруты `03` §8: идемпотентная регистрация (201/200), список (`all=1` для maintainer), `PATCH`, мягкое удаление, права; `last_seen_at` при коммите. Покрытие пакета 89.2%. WebSocket-часть `last_seen_at` — T2.8. Уточнения — в `DECISIONS.md` |
 | T2.7 Блокировки | готова | 2026-12-16 | см. `git log` (`T2.7: ...`) | `internal/server/locks`, `internal/server/events` (запись), маршруты `03` §11; шаги 5, 8, 9 коммита (`LOCKED_BY_OTHER`, `release_locks`/`keep_locks`, события `commit.created`/`locks.*`). Приёмка: S14, S15, S16. Покрытие `locks` 87.2%. Хаб, WebSocket и события `branch.*` — T2.8. Уточнения — в `DECISIONS.md` |
 | T2.8 События и WebSocket | готова | 2026-12-16 | см. `git log` (`T2.8: ...`) | `events.Hub` (раздача через `db.AfterCommit`), `GET /events` (hello, `since`, `resync_required`, ping, переполнение → 1013, фильтр доступа, `X-AVCS-Workspaces`), события `branch.*`, `repo.*`, `user.updated`, очистка по `retention_days`. Приёмка: S20. Покрытие `events` 84.5%. Уточнения — в `DECISIONS.md` |
-| T2.9 Админ, GC, fsck | не начата | | | |
+| T2.9 Администрирование, задачи, GC, fsck | готова | 2026-12-16 | см. `git log` (`T2.9: ...`) | `internal/server/admin`: `GET /admin/status`, `POST/GET /admin/jobs`, GC и fsck (`--deep`, `--fix`), планировщик по `gc.schedule`, команды `avcs-server gc` и `fsck`. Приёмка: S21; `fsck --deep` находит подменённый чанк, `--fix` удаляет лишние файлы. Исполнитель `backup` и служба — T2.10. Уточнения — в `DECISIONS.md` |
 | T2.10 Бэкап, служба, Docker | не начата | | | |
 | **G2** Контрольная точка сервера | не начата | | | |
 | T3.1 Каркас агента | не начата | | | |

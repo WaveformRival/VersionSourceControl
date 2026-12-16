@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"avcs/internal/clock"
+	"avcs/internal/server/admin"
 	"avcs/internal/server/auth"
 	"avcs/internal/server/authz"
 	"avcs/internal/server/blobs"
@@ -54,6 +55,7 @@ type authEnv struct {
 	blobs   *blobs.Service
 	commits *commits.Service
 	hub     *events.Hub
+	admin   *admin.Service
 	ws      *workspaces.Service
 	tmpDir  string
 }
@@ -106,9 +108,12 @@ func newAuthEnv(t *testing.T) *authEnv {
 	go func() { defer close(hubDone); hub.Run(hubCtx) }()
 	t.Cleanup(func() { stopHub(); <-hubDone })
 	require.NoError(t, srv.RegisterEventRoutes(hub, wsSvc))
+	adm := admin.New(admin.Options{DB: d, Clock: clk, Logger: logger, Config: cfg, Chunks: cs, Version: "1.0.0-test"})
+	t.Cleanup(adm.Wait)
+	require.NoError(t, srv.RegisterJobRoutes(adm, cfg))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, hub: hub, ws: wsSvc, tmpDir: tmpDir}
+	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, hub: hub, ws: wsSvc, admin: adm, tmpDir: tmpDir}
 }
 
 func (e *authEnv) seed(t *testing.T, login, password string, admin, mustChange bool) *api.User {

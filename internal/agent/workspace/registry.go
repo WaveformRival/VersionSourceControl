@@ -451,6 +451,10 @@ func (r *Registry) info(ctx context.Context, it *item) (rpcproto.WorkspaceInfo, 
 	out.ConflictCount, out.ExcludedCount, out.MyLocksCount = s.ConflictCount, s.ExcludedCount, s.MyLocksCount
 	out.EnforceReadonly = s.EnforceReadonly
 	out.LockablePatterns = append(out.LockablePatterns, s.Lockable...)
+	out.IncomingCount = s.IncomingCount
+	if s.NoAccess {
+		out.Connection = rpcproto.ConnNoAccess
+	}
 	out.BusyOp = it.ws.Busy()
 	if s.Scanning {
 		out.ScanState = rpcproto.ScanScanning

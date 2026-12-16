@@ -117,6 +117,10 @@ type Workspace struct {
 
 	flushMu sync.Mutex // one flush at a time, so that rows are written in order
 
+	// What the server has to be asked again (04 §9), and whether it refused.
+	stale    staleSet
+	noAccess bool
+
 	opMu sync.Mutex // one heavy operation at a time (04 §3.1)
 	busy atomic.Pointer[rpcproto.BusyOp]
 }
@@ -227,6 +231,8 @@ type Summary struct {
 	MyLocksCount    int
 	EnforceReadonly bool
 	Lockable        []string
+	IncomingCount   int
+	NoAccess        bool
 	Scanning        bool
 	LastScanAt      *time.Time
 	Problems        []rpcproto.Problem
@@ -237,6 +243,7 @@ func (w *Workspace) Summary(userID int64) Summary {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	s := Summary{Meta: w.meta, EnforceReadonly: w.repo.Settings.EnforceReadonly, Lockable: w.repo.Settings.LockablePatterns,
+		NoAccess: w.noAccess, IncomingCount: w.incomingLocked(),
 		Scanning: w.scanning, LastScanAt: w.lastScan, Problems: slices.Clone(w.problems)}
 	for _, f := range w.files {
 		if f.Conflict != nil {
@@ -252,6 +259,26 @@ func (w *Workspace) Summary(userID int64) Summary {
 		}
 	}
 	return s
+}
+
+// incomingLocked counts the files that differ between the head and what was
+// received (the remote states outdated, new and deleted of 04 §5.2); mu is held.
+func (w *Workspace) incomingLocked() int {
+	if w.meta.HeadCommit == nil {
+		return 0
+	}
+	n := 0
+	for k, h := range w.head {
+		if f := w.files[k]; f == nil || f.HaveBlob == nil || *f.HaveBlob != h.Blob {
+			n++
+		}
+	}
+	for k, f := range w.files {
+		if f.HaveBlob != nil && w.head[k] == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // Begin takes the place of the one heavy operation. While another one runs it

@@ -27,6 +27,23 @@ type Publisher interface {
 	Publish(workspaceID, event string, data any)
 }
 
+// Listener is what the working copies want to know from the servers (04 §9).
+// The calls for one server are made one at a time, in the order of the server.
+type Listener interface {
+	// ServerConnected: the event stream is open.
+	ServerConnected(ctx context.Context, url string)
+	// ServerEvents: events that were received together.
+	ServerEvents(ctx context.Context, url string, events []api.Event)
+	// ServerResync: events were lost, everything has to be read again.
+	ServerResync(ctx context.Context, url string)
+	// WorkspaceIDs lists the working copies of the server.
+	WorkspaceIDs(url string) []string
+}
+
+// eventQueue is how many messages of a server wait for the Listener before the
+// reading of the stream stops.
+const eventQueue = 1024
+
 // Tuning shortens the pauses in tests; the zero value is what the specification says.
 type Tuning struct {
 	RetryPauses            []time.Duration
@@ -48,10 +65,11 @@ type Options struct {
 type Manager struct {
 	o Options
 
-	mu      sync.Mutex
-	entries map[string]*entry
-	ctx     context.Context // of the watchers; nil before Start and after Stop
-	cancel  context.CancelFunc
+	mu       sync.Mutex
+	entries  map[string]*entry
+	ctx      context.Context // of the watchers; nil before Start and after Stop
+	cancel   context.CancelFunc
+	listener Listener
 }
 
 type entry struct {
@@ -66,6 +84,13 @@ func New(o Options) *Manager {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
 	return &Manager{o: o, entries: map[string]*entry{}}
+}
+
+// Listen sets who is told what the servers report; call it before Start.
+func (m *Manager) Listen(l Listener) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.listener = l
 }
 
 // Start opens the event streams of the servers the user is logged in to.
@@ -189,18 +214,21 @@ func (m *Manager) startWatch(ctx context.Context, url string) error {
 	}
 	wctx, cancel := context.WithCancel(m.ctx)
 	e.stopWatch, e.watchDone = cancel, make(chan struct{})
-	go m.watch(wctx, url, e.client, srv.LastEventID, e.watchDone)
+	go m.watch(wctx, url, e.client, m.listener, srv.LastEventID, e.watchDone)
 	return nil
 }
 
-// watch follows the events of one server until ctx ends or the token is refused.
-func (m *Manager) watch(ctx context.Context, url string, c *serverclient.Client, since int64, done chan struct{}) {
+// watch follows the events of one server until ctx ends or the token is
+// refused. The stream is read in one goroutine; the listener is served in
+// another, so that a long reload does not stop the pings from being answered.
+func (m *Manager) watch(ctx context.Context, url string, c *serverclient.Client, l Listener, since int64, done chan struct{}) {
 	defer close(done)
-	var last atomic.Int64
-	last.Store(since)
+	var received, processed atomic.Int64 // where to reconnect from; what is saved
+	received.Store(since)
+	processed.Store(since)
 	saved := since
 	save := func() {
-		id := last.Load()
+		id := processed.Load()
 		if id == saved {
 			return
 		}
@@ -229,23 +257,89 @@ func (m *Manager) watch(ctx context.Context, url string, c *serverclient.Client,
 	}()
 	defer func() { close(stopSaver); <-saverDone }()
 
+	queue, served := make(chan message, eventQueue), make(chan struct{})
+	go func() {
+		defer close(served)
+		serve(ctx, url, l, queue, &processed)
+	}()
+	defer func() { close(queue); <-served }()
+
 	var helloID int64
-	err := c.Watch(ctx, serverclient.WatchConfig{
-		Since:       last.Load,
-		MinBackoff:  m.o.Tuning.MinBackoff,
-		MaxBackoff:  m.o.Tuning.MaxBackoff,
-		OnConnected: func(id int64) { helloID = id },
+	wc := serverclient.WatchConfig{
+		Since:      received.Load,
+		MinBackoff: m.o.Tuning.MinBackoff,
+		MaxBackoff: m.o.Tuning.MaxBackoff,
+		OnConnected: func(id int64) {
+			helloID = id
+			// A server that knows less than was received was restored from a backup.
+			if id < received.Load() {
+				m.o.Logger.Warn("the server lost events, everything is read again", "server", url, "last_id", id)
+				received.Store(id)
+				queue <- message{resync: true, last: id}
+				return
+			}
+			queue <- message{connected: true}
+		},
 		OnEvent: func(ev api.Event) {
 			m.publish(rpcproto.EventServerEvent, rpcproto.ServerEvent{ServerURL: url, Event: ev})
-			last.Store(ev.ID)
+			received.Store(ev.ID)
+			queue <- message{event: &ev}
 		},
-		// The events that were asked for are gone: go on from the head of the
-		// log. The workspaces reload their state here from T3.3 on.
-		OnResync: func() { last.Store(helloID) },
-	})
-	if err != nil {
+		OnResync: func() {
+			received.Store(helloID)
+			queue <- message{resync: true, last: helloID}
+		},
+	}
+	if l != nil {
+		wc.Workspaces = func() []string { return l.WorkspaceIDs(url) }
+	}
+	if err := c.Watch(ctx, wc); err != nil {
 		m.o.Logger.Info("events stopped", "server", url, "reason", err)
 	}
+}
+
+// message is what the reader of a stream passes to serve.
+type message struct {
+	event             *api.Event
+	connected, resync bool
+	last              int64 // for resync: go on from this id
+}
+
+// serve gives the messages to the listener, the events that wait together at
+// once, and records how far it came.
+func serve(ctx context.Context, url string, l Listener, queue <-chan message, processed *atomic.Int64) {
+	var events []api.Event
+	deliver := func() {
+		if len(events) == 0 {
+			return
+		}
+		if l != nil {
+			l.ServerEvents(ctx, url, events)
+		}
+		processed.Store(events[len(events)-1].ID)
+		events = nil
+	}
+	for msg := range queue {
+		switch {
+		case msg.event != nil:
+			events = append(events, *msg.event)
+		case msg.resync:
+			deliver()
+			if l != nil {
+				l.ServerResync(ctx, url)
+			}
+			processed.Store(msg.last)
+		case msg.connected:
+			deliver()
+			if l != nil {
+				l.ServerConnected(ctx, url)
+			}
+		}
+		if len(queue) == 0 || len(events) >= eventQueue {
+			deliver()
+		}
+	}
+	deliver()
 }
 
 // State is the state of the connection to a server, as auth.servers reports it.

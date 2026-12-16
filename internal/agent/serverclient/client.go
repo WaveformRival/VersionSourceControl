@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -218,6 +219,20 @@ func (c *Client) afterResponse(r Request, resp *Response) {
 }
 
 func (c *Client) once(ctx context.Context, r Request, body []byte) (*Response, error) {
+	resp, err := c.send(ctx, r, body)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }() // everything is read below; a close error changes nothing
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a broken body is a network error for the caller
+	}
+	return &Response{Status: resp.StatusCode, Body: data}, nil
+}
+
+// send performs the HTTP exchange; the caller closes the body.
+func (c *Client) send(ctx context.Context, r Request, body []byte) (*http.Response, error) {
 	u := c.cfg.URL + r.Path
 	if len(r.Query) > 0 {
 		u += "?" + r.Query.Encode()
@@ -241,12 +256,63 @@ func (c *Client) once(ctx context.Context, r Request, body []byte) (*Response, e
 	if err != nil {
 		return nil, err //nolint:wrapcheck // classified by the caller
 	}
-	defer func() { _ = resp.Body.Close() }() // everything is read below; a close error changes nothing
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	if err != nil {
-		return nil, err //nolint:wrapcheck // a broken body is a network error for the caller
+	return resp, nil
+}
+
+// Stream sends an idempotent request and gives the body of a successful answer
+// to read as it arrives. After a network error it starts over, so read must not
+// keep what an earlier call collected.
+func (c *Client) Stream(ctx context.Context, r Request, read func(io.Reader) error) error {
+	timeout := r.Timeout
+	if timeout == 0 {
+		timeout = CommitTimeout
 	}
-	return &Response{Status: resp.StatusCode, Body: data}, nil
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for attempt := 0; ; attempt++ {
+		err := c.stream(ctx, r, read)
+		var answer *rpcproto.Error
+		switch {
+		case err == nil:
+			c.SetState(rpcproto.ConnOnline)
+			return nil
+		case errors.As(err, &answer):
+			return err
+		case isCanceled(ctx, err):
+			return fmt.Errorf("%s %s: %w", r.Method, r.Path, err)
+		}
+		if ce, state, ok := classify(err); ok {
+			c.SetState(state)
+			return ce
+		}
+		if attempt >= len(c.cfg.RetryPauses) {
+			c.SetState(rpcproto.ConnOffline)
+			c.cfg.Logger.Warn("server unreachable", "server", c.cfg.URL, "path", r.Path, "error", err)
+			return rpcproto.NewError(rpcproto.CodeServerUnreachable, "Сервер недоступен: "+c.cfg.URL)
+		}
+		if err := c.cfg.Sleep(ctx, c.cfg.RetryPauses[attempt]); err != nil {
+			return fmt.Errorf("%s %s: %w", r.Method, r.Path, err)
+		}
+	}
+}
+
+// stream is one attempt of Stream; an *rpcproto.Error is an answer of the server.
+func (c *Client) stream(ctx context.Context, r Request, read func(io.Reader) error) error {
+	resp, err := c.send(ctx, r, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }() // what matters is read by read
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+		if err != nil {
+			return err //nolint:wrapcheck // a network error
+		}
+		answer := &Response{Status: resp.StatusCode, Body: data}
+		c.afterResponse(r, answer)
+		return c.apiError(r, answer)
+	}
+	return read(resp.Body)
 }
 
 // JSON sends the request and decodes a successful answer into out (when it

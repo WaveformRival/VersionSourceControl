@@ -1,0 +1,103 @@
+package testutil
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"avcs/pkg/api"
+	"avcs/pkg/core/hash"
+)
+
+// RegisterWorkspace registers a working copy of the administrator.
+func (s *TestServer) RegisterWorkspace(t *testing.T, repo, id string) {
+	t.Helper()
+	s.do(t, s.AdminToken, http.MethodPost, "/api/v1/repos/"+repo+"/workspaces",
+		map[string]string{"id": id, "name": "second", "host_name": "PC-B", "root_path": `D:\copy-b`, "branch": "main"}, nil)
+}
+
+// Change is a change of a file of a commit: Old nil adds it, New nil deletes it.
+type Change struct {
+	Path     string
+	Old, New *string
+}
+
+// Commit uploads the new contents and commits the changes to main from a new
+// working copy; it returns the id of the commit.
+func (s *TestServer) Commit(t *testing.T, repo, message string, changes ...Change) int64 {
+	t.Helper()
+	ws := uuid.NewString()
+	s.RegisterWorkspace(t, repo, ws)
+	req := api.CreateCommitRequest{RequestID: uuid.NewString(), Branch: "main", WorkspaceID: ws, Message: message}
+	for _, c := range changes {
+		cc := api.CommitChange{Path: c.Path, Action: api.ActionModify}
+		if c.Old == nil {
+			cc.Action = api.ActionAdd
+		} else {
+			h := hash.Sum([]byte(*c.Old))
+			cc.BaseBlob = &h
+		}
+		if c.New == nil {
+			cc.Action = api.ActionDelete
+		} else {
+			h := s.upload(t, repo, *c.New)
+			cc.NewBlob, cc.Size = &h, int64(len(*c.New))
+		}
+		req.Changes = append(req.Changes, cc)
+	}
+	var res struct {
+		Commit api.Commit `json:"commit"`
+	}
+	s.do(t, s.AdminToken, http.MethodPost, "/api/v1/repos/"+repo+"/commits", req, &res)
+	return res.Commit.ID
+}
+
+// upload stores a small content as a blob of one chunk.
+func (s *TestServer) upload(t *testing.T, repo, content string) hash.Hash {
+	t.Helper()
+	h := hash.Sum([]byte(content))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut,
+		s.URL+"/api/v1/repos/"+repo+"/chunks/"+h.String(), bytes.NewReader([]byte(content)))
+	require.NoError(t, err)
+	req.Header.Set(api.HeaderClient, clientHeader)
+	req.Header.Set("Authorization", "Bearer "+s.AdminToken)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-AVCS-Compression", "0")
+	req.Header.Set("X-AVCS-Raw-Size", strconv.Itoa(len(content)))
+	resp, err := s.http.Do(req)
+	require.NoError(t, err)
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Less(t, resp.StatusCode, 300, "upload a chunk: %s", data)
+	s.do(t, s.AdminToken, http.MethodPost, "/api/v1/repos/"+repo+"/blobs", map[string]any{"blobs": []map[string]any{{
+		"hash": h, "size": len(content), "chunks": []map[string]any{{"h": h, "s": len(content)}},
+	}}}, nil)
+	return h
+}
+
+// Backup copies the data of the server, which is stopped meanwhile.
+func (s *TestServer) Backup(t *testing.T) (dir string) {
+	t.Helper()
+	s.Stop()
+	dir = filepath.Join(t.TempDir(), "backup")
+	require.NoError(t, os.CopyFS(dir, os.DirFS(s.cfg.Storage.DataDir)))
+	s.Start(t)
+	return dir
+}
+
+// Restore replaces the data of the server with a Backup.
+func (s *TestServer) Restore(t *testing.T, dir string) {
+	t.Helper()
+	s.Stop()
+	require.NoError(t, os.RemoveAll(s.cfg.Storage.DataDir))
+	require.NoError(t, os.CopyFS(s.cfg.Storage.DataDir, os.DirFS(dir)))
+	s.Start(t)
+}

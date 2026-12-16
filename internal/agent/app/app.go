@@ -135,11 +135,6 @@ func Run(ctx context.Context, o Options) (err error) {
 		DeviceName: host + " / avcs-agent", Tuning: o.Servers,
 	})
 	manager.Register(srv)
-	if err := manager.Start(runCtx); err != nil {
-		log.Error("connect to the servers", "error", err)
-		return err
-	}
-	defer manager.Stop() // before agent.db closes
 	workspaces := workspace.NewRegistry(workspace.RegistryOptions{
 		Store: st, Servers: manager, Events: hub, Options: workspace.Options{Clock: o.Clock, Logger: log},
 	})
@@ -153,6 +148,12 @@ func Run(ctx context.Context, o Options) (err error) {
 		workspaces.Close(cctx)
 	}()
 	workspaces.RegisterMethods(srv)
+	manager.Listen(workspaces)
+	if err := manager.Start(runCtx); err != nil {
+		log.Error("connect to the servers", "error", err)
+		return err
+	}
+	defer manager.Stop() // the events end before the working copies close
 	workspaces.Start(runCtx)
 	if o.Extra != nil {
 		o.Extra(srv)

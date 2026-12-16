@@ -55,7 +55,7 @@ func newWorkspace(root string, conn *sql.DB, o Options) *Workspace {
 		LockablePatterns: lockpolicy.DefaultLockablePatterns(), TextPatterns: lockpolicy.DefaultTextPatterns(),
 	}}
 	return &Workspace{
-		root: root, o: o, db: conn, repo: repo,
+		root: root, o: o, db: conn, repo: repo, stale: staleAll,
 		files: map[string]*FileRec{}, head: map[string]*HeadRec{},
 		dirtyFiles: map[string]struct{}{}, dirtyHead: map[string]struct{}{},
 		lockM:   lockpolicy.New(lockpolicy.DefaultLockablePatterns()),

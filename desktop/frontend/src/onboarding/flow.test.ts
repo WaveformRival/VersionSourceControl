@@ -43,12 +43,14 @@ describe('onboarding', () => {
   // D3: the first login requires a new password.
   it('requires a new password when the server says so', () => {
     const user = { must_change_password: true } as User
-    expect(stepAfterLogin('vcs', user, 'old')).toEqual({
+    const at = { url: 'vcs', serverId: 'id' }
+    expect(stepAfterLogin(at, user, 'old')).toEqual({
       name: 'password',
       url: 'vcs',
+      serverId: 'id',
       oldPassword: 'old',
     })
-    expect(stepAfterLogin('vcs', { ...user, must_change_password: false }, 'old').name).toBe('done')
+    expect(stepAfterLogin(at, { ...user, must_change_password: false }, 'old').name).toBe('done')
   })
 
   it('accepts a new password of 8 characters typed twice', () => {

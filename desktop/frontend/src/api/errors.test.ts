@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 import codes from '../../../../pkg/rpcproto/testdata/rpc/error_codes.json'
 import en from '../i18n/en.json'
 import ru from '../i18n/ru.json'
-import { errorText, toAgentError } from './errors'
+import { errorText, toAgentError, toServerError } from './errors'
 
 test('every code of the server and of the agent has a text', () => {
   for (const [language, dictionary] of Object.entries({ ru, en })) {
@@ -46,4 +46,10 @@ test('the pause after too many attempts is told in minutes', async () => {
     new Error('{"code":"RATE_LIMITED","message":"wait","details":{"retry_after_sec":841}}'),
   )
   expect(errorText(i18n.t, error)).toBe('Слишком много попыток, повторите через 15 мин')
+})
+
+test('a refusal of the server is read from the body of server.call', () => {
+  const body = { error: { code: 'ALREADY_EXISTS', message: 'exists', details: {} } }
+  expect(toServerError({ status: 409, body }).code).toBe('ALREADY_EXISTS')
+  expect(toServerError({ status: 502, body: 'bad gateway' }).code).toBe('INTERNAL')
 })

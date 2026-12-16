@@ -34,6 +34,16 @@ export function toAgentError(error: unknown): AgentError {
   return new AgentError({ code: 'INTERNAL', message: text, details: {} })
 }
 
+/** The error of an answer of server.call that is not a success (03 §2). */
+export function toServerError({ status, body }: { status: number; body: unknown }): AgentError {
+  const error = (body as { error?: Partial<AgentErrorBody> } | null)?.error
+  return new AgentError({
+    code: error?.code ?? 'INTERNAL',
+    message: error?.message ?? `HTTP ${status}`,
+    details: error?.details ?? {},
+  })
+}
+
 /** The text of an error for the user: by its code, else the message of the agent. */
 export function errorText(t: TFunction, error: AgentError): string {
   const retry = error.details.retry_after_sec

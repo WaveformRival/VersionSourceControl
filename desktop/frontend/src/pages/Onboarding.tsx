@@ -1,4 +1,5 @@
 // The connection to a server (05 §3). The wizard of the working copy (§4) follows it.
+// It is also what the wizard opens for "+ Добавить сервер" and for a new login.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -83,7 +84,7 @@ function LoginForm({ url, serverId, go }: { url: string; serverId: string; go: G
     onSuccess: ({ user }) => {
       void queryClient.invalidateQueries({ queryKey: keys.servers })
       void queryClient.invalidateQueries({ queryKey: keys.workspaces })
-      go(stepAfterLogin(url, user, password))
+      go(stepAfterLogin({ url, serverId }, user, password))
     },
   })
   return (
@@ -115,7 +116,17 @@ function LoginForm({ url, serverId, go }: { url: string; serverId: string; go: G
 }
 
 /** Mandatory: there is no way to go on without a new password. */
-function PasswordForm({ url, oldPassword, go }: { url: string; oldPassword: string; go: Go }) {
+function PasswordForm({
+  url,
+  serverId,
+  oldPassword,
+  go,
+}: {
+  url: string
+  serverId: string
+  oldPassword: string
+  go: Go
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [password, setPassword] = useState('')
@@ -131,7 +142,7 @@ function PasswordForm({ url, oldPassword, go }: { url: string; oldPassword: stri
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.servers })
-      go({ name: 'done' })
+      go({ name: 'done', serverId })
     },
   })
   return (
@@ -163,10 +174,17 @@ function PasswordForm({ url, oldPassword, go }: { url: string; oldPassword: stri
   )
 }
 
-export function Onboarding() {
+export function Onboarding({
+  initialAddress,
+  onDone,
+}: {
+  initialAddress: string
+  onDone: (serverId: string) => void
+}) {
   const { t } = useTranslation()
   const [step, setStep] = useState<Step>({ name: 'address' })
-  const [address, setAddress] = useState('')
+  const [address, setAddress] = useState(initialAddress)
+  const go: Go = (next) => (next.name === 'done' ? onDone(next.serverId) : setStep(next))
   const setAsking = useCertQuestion((s) => s.set)
   const asking = step.name === 'trust' || step.name === 'changed'
   useEffect(() => {
@@ -179,7 +197,7 @@ export function Onboarding() {
       <div className="mx-auto max-w-sm space-y-4 p-6">
         <h1 className="text-xl font-semibold">{t('onboarding.title')}</h1>
         {(step.name === 'address' || step.name === 'trust' || step.name === 'changed') && (
-          <AddressForm address={address} setAddress={setAddress} go={setStep} />
+          <AddressForm address={address} setAddress={setAddress} go={go} />
         )}
         {(step.name === 'trust' || step.name === 'changed') && (
           <CertDialog
@@ -189,13 +207,15 @@ export function Onboarding() {
             onCancel={() => setStep({ name: 'address' })}
           />
         )}
-        {step.name === 'login' && (
-          <LoginForm url={step.url} serverId={step.serverId} go={setStep} />
-        )}
+        {step.name === 'login' && <LoginForm url={step.url} serverId={step.serverId} go={go} />}
         {step.name === 'password' && (
-          <PasswordForm url={step.url} oldPassword={step.oldPassword} go={setStep} />
+          <PasswordForm
+            url={step.url}
+            serverId={step.serverId}
+            oldPassword={step.oldPassword}
+            go={go}
+          />
         )}
-        {step.name === 'done' && <p>{t('onboarding.done')}</p>}
       </div>
     </div>
   )

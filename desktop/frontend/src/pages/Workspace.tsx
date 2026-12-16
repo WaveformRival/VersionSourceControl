@@ -1,5 +1,5 @@
-import { FolderOpen, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect } from 'react'
+import { FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -8,6 +8,7 @@ import { call } from '../api/agent'
 import { errorText, toAgentError } from '../api/errors'
 import { useWorkspaces } from '../api/hooks'
 import type { WorkspaceInfo } from '../api/types'
+import { RemoveWorkspaceDialog } from '../components/RemoveWorkspaceDialog'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
 import { tabs, useRouter, type Tab } from '../router'
@@ -15,6 +16,7 @@ import { Stub } from './Stub'
 
 function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
   const { t } = useTranslation()
+  const [removing, setRemoving] = useState(false)
   const report = useCallback(
     (error: unknown) => toast.error(errorText(t, toAgentError(error))),
     [t],
@@ -56,6 +58,15 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
         <RefreshCw className={cn(w.scan_state === 'scanning' && 'animate-spin')} />
         {t('workspace.refresh')}
       </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        title={t('remove.open')}
+        onClick={() => setRemoving(true)}
+      >
+        <Trash2 />
+      </Button>
+      {removing && <RemoveWorkspaceDialog workspace={w} onClose={() => setRemoving(false)} />}
     </header>
   )
 }

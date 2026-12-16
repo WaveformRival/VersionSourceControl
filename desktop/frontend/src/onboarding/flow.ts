@@ -5,8 +5,8 @@ export type Step =
   | { name: 'address' }
   | { name: 'trust' | 'changed'; url: string; serverId: string; cert: CertInfo }
   | { name: 'login'; url: string; serverId: string }
-  | { name: 'password'; url: string; oldPassword: string }
-  | { name: 'done' }
+  | { name: 'password'; url: string; serverId: string; oldPassword: string }
+  | { name: 'done'; serverId: string }
 
 /** A changed certificate never gets the ordinary "trust" question. */
 export function stepAfterProbe(url: string, probe: AuthProbeResult): Step {
@@ -16,9 +16,13 @@ export function stepAfterProbe(url: string, probe: AuthProbeResult): Step {
   return { name, url, serverId, cert: probe.cert }
 }
 
-export function stepAfterLogin(url: string, user: User, password: string): Step {
-  if (user.must_change_password) return { name: 'password', url, oldPassword: password }
-  return { name: 'done' }
+export function stepAfterLogin(
+  { url, serverId }: { url: string; serverId: string },
+  user: User,
+  password: string,
+): Step {
+  if (user.must_change_password) return { name: 'password', url, serverId, oldPassword: password }
+  return { name: 'done', serverId }
 }
 
 export const minPasswordLength = 8

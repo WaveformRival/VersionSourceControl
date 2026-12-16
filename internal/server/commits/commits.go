@@ -244,6 +244,13 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, aut
 		acc.RepoID, nextID, branchID, head, res.Root[:], authorID, p.message, ws, p.req.RequestID, len(p.changes), now); err != nil {
 		return 0, fmt.Errorf("insert commit %d: %w", nextID, err)
 	}
+	if ws != nil {
+		// 03 §8: a commit counts as a sign of life of the workspace (if it is registered).
+		if _, err := tx.ExecContext(ctx, `UPDATE workspaces SET last_seen_at = ? WHERE id = ? AND repo_id = ? AND user_id = ? AND deleted_at IS NULL`,
+			now, p.req.WorkspaceID, acc.RepoID, authorID); err != nil {
+			return 0, fmt.Errorf("touch the workspace: %w", err)
+		}
+	}
 	stmt, err := tx.PrepareContext(ctx,
 		`INSERT INTO commit_changes (repo_id, commit_id, path_key, path, action, old_blob, new_blob, size, moved_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {

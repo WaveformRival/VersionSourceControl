@@ -30,6 +30,7 @@ import (
 	"avcs/internal/server/repos"
 	"avcs/internal/server/trees"
 	"avcs/internal/server/users"
+	"avcs/internal/server/workspaces"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
 )
@@ -90,6 +91,7 @@ func newAuthEnv(t *testing.T) *authEnv {
 	cm := commits.New(d, clk, trees.New(d, 0))
 	require.NoError(t, srv.RegisterCommitRoutes(cm, authz.New(d)))
 	require.NoError(t, srv.RegisterBranchRoutes(branches.New(d, clk), authz.New(d)))
+	require.NoError(t, srv.RegisterWorkspaceRoutes(workspaces.New(d, clk), authz.New(d)))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, tmpDir: tmpDir}

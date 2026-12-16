@@ -46,6 +46,7 @@ type scan struct {
 	snap   map[string]*FileRec // the records when the scan started
 	have   []string            // sorted keys of the tracked files
 	head   map[string]struct{}
+	heads  []string // sorted keys of the head
 	found  map[string]*found
 	bad    []rpcproto.Problem
 	unread []string // keys of the folders that could not be read
@@ -119,16 +120,22 @@ func (w *Workspace) newScan() *scan {
 	}
 	for k := range w.head {
 		s.head[k] = struct{}{}
+		s.heads = append(s.heads, k)
 	}
 	sort.Strings(s.have)
+	sort.Strings(s.heads)
 	return s
 }
 
-// trackedUnder reports whether a tracked file lies below the folder.
-func (s *scan) trackedUnder(dirKey string) bool {
+// knownUnder reports whether a tracked file or a file of the head lies below
+// the folder: an ignored folder is entered only for those.
+func (s *scan) knownUnder(dirKey string) bool {
 	prefix := dirKey + "/"
-	i := sort.SearchStrings(s.have, prefix)
-	return i < len(s.have) && strings.HasPrefix(s.have[i], prefix)
+	under := func(keys []string) bool {
+		i := sort.SearchStrings(keys, prefix)
+		return i < len(keys) && strings.HasPrefix(keys[i], prefix)
+	}
+	return under(s.have) || under(s.heads)
 }
 
 func (s *scan) walk(ctx context.Context, scope string) error {
@@ -217,7 +224,7 @@ func (s *scan) visit(rel, abs string, d fs.DirEntry) error {
 		return skip()
 	}
 	if d.IsDir() {
-		if s.w.Ignored(rel, true) && !s.trackedUnder(key) {
+		if s.w.Ignored(rel, true) && !s.knownUnder(key) {
 			return filepath.SkipDir
 		}
 		return nil

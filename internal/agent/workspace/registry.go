@@ -59,6 +59,8 @@ type Registry struct {
 	mu    sync.RWMutex
 	items map[string]*item
 	ctx   context.Context // of the background scans; nil before Start
+	// claimed are the folders of the working copies that are being created.
+	claimed map[string]struct{}
 }
 
 // item is a working copy of agent.db; ws is nil when it could not be opened
@@ -89,7 +91,7 @@ func NewRegistry(o RegistryOptions) *Registry {
 	if o.watch == nil {
 		o.watch = watchDir
 	}
-	return &Registry{o: o, items: map[string]*item{}}
+	return &Registry{o: o, items: map[string]*item{}, claimed: map[string]struct{}{}}
 }
 
 // Open opens every working copy of agent.db, in parallel (04 §1 step 6).

@@ -14,6 +14,28 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return rpcproto.WorkspacesResult{Workspaces: list}, nil
 	})
+	s.Handle(rpcproto.MethodWorkspaceAdoptPrev, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceCreateParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		var progress ScanProgress
+		if c.Op != nil {
+			progress = c.Op.Report
+		}
+		return r.AdoptPreview(c.Context, p, progress)
+	})
+	s.Handle(rpcproto.MethodWorkspaceCreate, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceCreateParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		opID, progress := p.OpID, func(rpcproto.Progress) {}
+		if c.Op != nil {
+			opID, progress = c.Op.ID, c.Op.Report
+		}
+		return r.CreateCopy(c.Context, p, opID, progress)
+	})
 	s.Handle(rpcproto.MethodWorkspaceInfo, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceIDParams
 		if err := c.Params(&p); err != nil {

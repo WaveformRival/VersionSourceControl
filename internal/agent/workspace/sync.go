@@ -57,6 +57,12 @@ func (r *Registry) Sync(ctx context.Context, p rpcproto.SyncParams, opID string,
 		return res, err
 	}
 	defer release()
+	return r.syncHeld(ctx, w, p, progress)
+}
+
+// syncHeld is Sync for a caller that already holds the heavy operation.
+func (r *Registry) syncHeld(ctx context.Context, w *Workspace, p rpcproto.SyncParams, progress func(rpcproto.Progress)) (rpcproto.SyncResult, error) {
+	res := rpcproto.SyncResult{Conflicts: api.List[string]{}, Failed: api.List[rpcproto.Failure]{}}
 	if progress == nil {
 		progress = func(rpcproto.Progress) {}
 	}

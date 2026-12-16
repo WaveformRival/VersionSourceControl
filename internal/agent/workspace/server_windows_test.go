@@ -39,6 +39,7 @@ type fakeServer struct {
 	// onDownload runs while the chunks are being sent.
 	onDownload func()
 	asked      []string
+	noSnapshot bool // the snapshot answers 500
 }
 
 func (f *fakeServer) set(change func()) {
@@ -65,7 +66,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.asked = append(f.asked, what)
 	enc := json.NewEncoder(w)
 	switch {
-	case f.broken:
+	case f.broken || f.noSnapshot && what == "snapshot":
 		w.WriteHeader(http.StatusInternalServerError)
 	case f.gone:
 		w.WriteHeader(http.StatusNotFound)
@@ -118,6 +119,8 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	case strings.HasPrefix(what, "workspaces"): // registration
+		_, _ = fmt.Fprint(w, "{}")
 	case what == "locks":
 		_ = enc.Encode(api.LocksResponse{Locks: f.locks})
 	}

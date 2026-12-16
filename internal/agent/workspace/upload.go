@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,6 +49,15 @@ type upFile struct {
 	size      int64
 	tries     int
 }
+
+// compressedExt are the formats whose chunks are sent as they are (02 §4):
+// compressing them again only costs time.
+var compressedExt = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".mp4": true, ".mov": true, ".mkv": true, ".avi": true,
+	".zip": true, ".7z": true, ".rar": true, ".gz": true, ".mp3": true, ".ogg": true, ".flac": true,
+}
+
+func compressedAlready(p string) bool { return compressedExt[strings.ToLower(path.Ext(p))] }
 
 // fileChunk is a chunk of a file.
 type fileChunk struct {
@@ -213,6 +224,7 @@ func (u *uploader) readError(f *upFile, err error) error {
 // their blobs registered in one request.
 func (u *uploader) group(ctx context.Context, files []*upFile) error {
 	chunks := map[hash.Hash][]byte{}
+	asIs := map[hash.Hash]bool{}
 	var hashes, order []hash.Hash
 	blobs := map[hash.Hash]api.Blob{}
 	for _, f := range files {
@@ -242,6 +254,7 @@ func (u *uploader) group(ctx context.Context, files []*upFile) error {
 			if _, ok := chunks[c.hash]; !ok {
 				chunks[c.hash] = data[c.offset : c.offset+c.size]
 				hashes = append(hashes, c.hash)
+				asIs[c.hash] = compressedAlready(f.path)
 			}
 		}
 		if _, ok := blobs[f.blob]; !ok {
@@ -257,7 +270,7 @@ func (u *uploader) group(ctx context.Context, files []*upFile) error {
 	s := u.sender(ctx)
 	for _, h := range hashes {
 		if missing[h] {
-			if err := s.add(h, chunks[h]); err != nil {
+			if err := s.add(h, chunks[h], asIs[h]); err != nil {
 				break // the first error is returned by wait
 			}
 		}
@@ -312,7 +325,7 @@ func (u *uploader) large(ctx context.Context, f *upFile) error {
 				return nil
 			}
 			delete(missing, c.Hash) // once is enough
-			return s.add(c.Hash, bytes.Clone(data))
+			return s.add(c.Hash, bytes.Clone(data), compressedAlready(f.path))
 		})
 		if werr := s.wait(); werr != nil {
 			return werr
@@ -396,9 +409,13 @@ func (s *sender) start(raw, wire int64, req serverclient.Request) error {
 	return nil
 }
 
-// add takes a chunk; data must stay unchanged until wait returns.
-func (s *sender) add(h hash.Hash, data []byte) error {
-	stored, code := compress.Encode(data)
+// add takes a chunk; data must stay unchanged until wait returns. asIs: no
+// compression is tried.
+func (s *sender) add(h hash.Hash, data []byte, asIs bool) error {
+	stored, code := data, compress.CodeNone
+	if !asIs {
+		stored, code = compress.Encode(data)
+	}
 	if len(stored) > singleChunk {
 		return s.start(int64(len(data)), int64(len(stored)), serverclient.Request{
 			Method: http.MethodPut, Path: s.u.repoPath + "/chunks/" + h.String(), Raw: stored,

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"avcs/internal/agent/testhooks"
 	"avcs/internal/testutil"
 	"avcs/pkg/api"
+	"avcs/pkg/core/frames"
 	"avcs/pkg/core/hash"
 	"avcs/pkg/rpcproto"
 )
@@ -271,4 +273,23 @@ func TestA15CrashAfterCommit(t *testing.T) {
 	// The next commit follows it, so the journal is empty and nothing was doubled.
 	s.overwrite("Content/a.uasset", "b")
 	require.Equal(t, int64(2), s.commit("next").Commit.ID)
+}
+
+// 02 §4: a .png is sent as it is, the same content elsewhere is compressed.
+func TestCommitSendsCompressedFormatsAsIs(t *testing.T) {
+	srv := testutil.StartServer(t)
+	srv.CreateRepo(t, "villa")
+	s := loggedIn(t, srv)
+	s, _ = s.create(s.params(rpcproto.ModeClone, "villa", filepath.Join(t.TempDir(), "w")))
+
+	text := strings.Repeat("compressible ", 10_000)
+	write(t, s.abs("a.png"), text)
+	s.call(rpcproto.MethodWorkspaceRefresh, rpcproto.WorkspaceRefreshParams{WorkspaceID: s.id}, nil)
+	res := s.commit("picture", "a.png")
+	require.Equal(t, int64(len(text))+frames.HeaderSize, res.UploadedBytes)
+
+	write(t, s.abs("b.txt"), "."+text)
+	s.call(rpcproto.MethodWorkspaceRefresh, rpcproto.WorkspaceRefreshParams{WorkspaceID: s.id}, nil)
+	res = s.commit("text", "b.txt")
+	require.Less(t, res.UploadedBytes, int64(len(text))/10)
 }

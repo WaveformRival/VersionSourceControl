@@ -32,3 +32,13 @@ func TestDetectMoves(t *testing.T) {
 	}
 	require.Equal(t, map[string]string{"b/renamed": "a/one", "b/Y.uasset": "a/y.uasset"}, moved)
 }
+
+// 02 §4: the formats that are compressed already are not compressed again.
+func TestCompressedAlready(t *testing.T) {
+	for _, p := range []string{"Content/a.png", "a.JPG", "x/y.7z", "s.flac"} {
+		require.True(t, compressedAlready(p), p)
+	}
+	for _, p := range []string{"a.uasset", "png", "a.png.uasset", "Config/x.ini"} {
+		require.False(t, compressedAlready(p), p)
+	}
+}

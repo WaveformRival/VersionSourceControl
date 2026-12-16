@@ -1,4 +1,4 @@
-import { FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
+import { Download, FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -8,11 +8,15 @@ import { call } from '../api/agent'
 import { errorText, toAgentError } from '../api/errors'
 import { useWorkspaces } from '../api/hooks'
 import type { WorkspaceInfo } from '../api/types'
+import { receiveFiles } from '../changes/actions'
+import { FailureDialog } from '../components/changes/FailureDialog'
 import { RemoveWorkspaceDialog } from '../components/RemoveWorkspaceDialog'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
 import { tabs, useRouter, type Tab } from '../router'
+import { emptyDraft, useChangesStore } from '../store/changes'
 import { Changes } from './Changes'
+import { Incoming } from './Incoming'
 import { Stub } from './Stub'
 
 function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
@@ -26,15 +30,22 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
     call('workspace.refresh', { workspace_id: w.id, op_id: crypto.randomUUID() }).catch(report)
   }, [w.id, report])
 
+  const running = useChangesStore((s) => (s.drafts[w.id] ?? emptyDraft).running)
+  const busy = running || w.busy_op !== null
+  const receive = useCallback(() => {
+    if (!busy) void receiveFiles(w.id)
+  }, [w.id, busy])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'F5') return
+      if (e.key === 'F5') refresh()
+      else if (e.ctrlKey && e.shiftKey && e.code === 'KeyS') receive()
+      else return
       e.preventDefault()
-      refresh()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [refresh])
+  }, [refresh, receive])
 
   return (
     <header className="flex items-center gap-3 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
@@ -59,6 +70,11 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
         <RefreshCw className={cn(w.scan_state === 'scanning' && 'animate-spin')} />
         {t('workspace.refresh')}
       </Button>
+      <Button size="sm" disabled={busy} title="Ctrl+Shift+S" onClick={receive}>
+        <Download />
+        {t('workspace.receive')}
+        {w.incoming_count > 0 && ` (${w.incoming_count})`}
+      </Button>
       <Button
         variant="ghost"
         size="icon"
@@ -77,6 +93,8 @@ export function Workspace({ id, tab }: { id?: string; tab: Tab }) {
   const go = useRouter((s) => s.go)
   const list = useWorkspaces().data?.workspaces ?? []
   const workspace = list.find((w) => w.id === id) ?? list[0]
+  const failure = useChangesStore((s) => (workspace ? s.drafts[workspace.id]?.failure : null))
+  const update = useChangesStore((s) => s.update)
 
   if (!workspace) return <p className="p-6 text-zinc-500">{t('workspace.select')}</p>
   const counts: Partial<Record<Tab, number>> = {
@@ -109,8 +127,16 @@ export function Workspace({ id, tab }: { id?: string; tab: Tab }) {
         ))}
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
-        {tab === 'changes' ? <Changes key={workspace.id} workspace={workspace} /> : <Stub />}
+        {tab === 'changes' && <Changes key={workspace.id} workspace={workspace} />}
+        {tab === 'incoming' && <Incoming key={workspace.id} workspace={workspace} />}
+        {tab !== 'changes' && tab !== 'incoming' && <Stub />}
       </div>
+      {failure && (
+        <FailureDialog
+          failure={failure}
+          onClose={() => update(workspace.id, () => ({ failure: null }))}
+        />
+      )}
     </div>
   )
 }

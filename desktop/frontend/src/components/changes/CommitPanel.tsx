@@ -24,10 +24,10 @@ export function CommitPanel({
 }) {
   const { t } = useTranslation()
   const update = useChangesStore((s) => s.update)
-  const { message, keepLocks, sending } = useChangesStore(
+  const { message, keepLocks, running } = useChangesStore(
     (s) => s.drafts[workspaceId] ?? emptyDraft,
   )
-  const enabled = canSend({ selected, message, busy: busy || sending })
+  const enabled = canSend({ selected, message, busy: busy || running })
   const outdated = outdatedOf(selected)
   const submit = () => {
     if (enabled)
@@ -56,7 +56,7 @@ export function CommitPanel({
           <Button
             variant="outline"
             size="sm"
-            disabled={busy || sending}
+            disabled={busy || running}
             onClick={() =>
               void receiveFiles(
                 workspaceId,

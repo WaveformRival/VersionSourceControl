@@ -5,11 +5,10 @@ import { useTranslation } from 'react-i18next'
 import { errorText, toAgentError } from '../api/errors'
 import { useChanges } from '../api/hooks'
 import type { FileStatus, WorkspaceInfo } from '../api/types'
-import { receiveAndSend, unlock } from '../changes/actions'
+import { unlock } from '../changes/actions'
 import { buildRows, type Grouping, matches } from '../changes/model'
 import { ChangesList } from '../components/changes/ChangesList'
 import { CommitPanel } from '../components/changes/CommitPanel'
-import { FailureDialog } from '../components/changes/FailureDialog'
 import { RevertDialog } from '../components/changes/RevertDialog'
 import { ConfirmDialog, PathList } from '../components/ConfirmDialog'
 import { Button } from '../components/ui/button'
@@ -144,20 +143,6 @@ export function Changes({ workspace }: { workspace: WorkspaceInfo }) {
         >
           <PathList lines={unlocking} />
         </ConfirmDialog>
-      )}
-      {draft.failure && (
-        <FailureDialog
-          failure={draft.failure}
-          onClose={() => update(id, () => ({ failure: null }))}
-          onRetry={() =>
-            void receiveAndSend(
-              id,
-              draft.failure!.lines.map((l) => l.path),
-              selected.map((f) => f.path),
-              changes,
-            )
-          }
-        />
       )}
     </div>
   )

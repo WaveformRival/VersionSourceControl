@@ -6,17 +6,8 @@ import { PathList } from '../ConfirmDialog'
 import { Button } from '../ui/button'
 import { Dialog } from '../ui/dialog'
 
-/** An error that names files, with their list (05 §5). */
-export function FailureDialog({
-  failure,
-  onRetry,
-  onClose,
-}: {
-  failure: Failure
-  /** «Получить и повторить» of OUT_OF_DATE. */
-  onRetry: () => void
-  onClose: () => void
-}) {
+/** An error that names files, with their list (05 §5, §6). */
+export function FailureDialog({ failure, onClose }: { failure: Failure; onClose: () => void }) {
   const { t } = useTranslation()
   const text = ({ path, owner, message }: FailureLine) => {
     if (owner) return `${path} — ${owner.name}${owner.host ? ` (${owner.host})` : ''}`
@@ -29,9 +20,7 @@ export function FailureDialog({
         <Button variant="outline" onClick={onClose}>
           {t('common.close')}
         </Button>
-        {failure.code === 'OUT_OF_DATE' && (
-          <Button onClick={onRetry}>{t('changes.receiveAndSend')}</Button>
-        )}
+        {failure.retry && <Button onClick={failure.retry}>{t('changes.receiveAndSend')}</Button>}
       </div>
     </Dialog>
   )

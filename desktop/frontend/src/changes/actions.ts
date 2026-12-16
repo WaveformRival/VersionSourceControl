@@ -1,12 +1,14 @@
-// The calls of the tab «Изменения». They are not tied to a component: a commit
-// goes on while another tab is shown.
+// The calls of the tabs «Изменения» and «Входящие». They are not tied to a
+// component: a commit goes on while another tab is shown.
 import { toast } from 'sonner'
 
 import { call } from '../api/agent'
 import { AgentError, errorText, toAgentError } from '../api/errors'
 import type { CommitResult, FileStatus, SyncResult } from '../api/types'
 import i18n from '../i18n'
+import { useRouter } from '../router'
 import { useChangesStore } from '../store/changes'
+import { syncProblem } from '../sync/model'
 import { failureLines } from './model'
 
 const t = i18n.t.bind(i18n)
@@ -20,36 +22,55 @@ export function reportError(error: unknown) {
 }
 
 /** An error that names files is shown with their list, others as a toast. */
-function showFailure(id: string, error: unknown, files: FileStatus[]) {
+function showFailure(id: string, error: unknown, files: FileStatus[], retry?: () => void) {
   const failed = toAgentError(error)
   const lines = failureLines(failed, files)
   if (lines.length === 0) reportError(failed)
   else {
-    const failure = { code: failed.code, text: errorText(t, failed), lines }
+    const failure = {
+      code: failed.code,
+      text: errorText(t, failed),
+      lines,
+      retry: failed.code === 'OUT_OF_DATE' && retry ? retry : undefined,
+    }
     update(id, () => ({ failure }))
   }
 }
 
-/** Receives the latest versions of the paths; false when some were not received. */
-async function receive(id: string, paths: string[]): Promise<boolean> {
+/**
+ * Receives the latest versions of the paths, of the whole working copy without
+ * them; false when some were not received.
+ */
+async function receive(id: string, paths?: string[]): Promise<boolean> {
   const result = await call<SyncResult>('sync.run', {
     workspace_id: id,
     paths,
     op_id: crypto.randomUUID(),
   })
   toast.success(t('changes.received', { downloaded: result.downloaded, deleted: result.deleted }))
-  if (result.failed.length > 0) {
+  const problem = syncProblem(result)
+  if (problem) {
     const failure = {
-      code: result.failed[0].code,
-      text: t('changes.notReceived'),
-      lines: result.failed.map((f) => ({ path: f.path, message: f.message })),
+      code: problem.code,
+      text:
+        problem.code === 'FILE_IN_USE'
+          ? t('changes.inUse', { count: problem.count })
+          : t('changes.notReceived'),
+      lines: problem.lines,
     }
     update(id, () => ({ failure }))
   }
   if (result.conflicts.length > 0) {
-    toast.warning(t('changes.gotConflicts', { count: result.conflicts.length }))
+    // The dialog of conflicts is the task T4.8; they are listed on the tab.
+    toast.warning(t('changes.gotConflicts', { count: result.conflicts.length }), {
+      duration: 15_000,
+      action: {
+        label: t('changes.showConflicts'),
+        onClick: () => useRouter.getState().go({ page: 'workspace', id, tab: 'changes' }),
+      },
+    })
   }
-  return result.failed.length === 0 && result.conflicts.length === 0
+  return !problem && result.conflicts.length === 0
 }
 
 async function commit(id: string, paths: string[], files: FileStatus[]) {
@@ -71,29 +92,30 @@ async function commit(id: string, paths: string[], files: FileStatus[]) {
     }
     store().select(id, paths, false)
   } catch (error) {
-    showFailure(id, error, files)
+    const outdated = failureLines(toAgentError(error), files).map((l) => l.path)
+    showFailure(id, error, files, () => void receiveAndSend(id, outdated, paths, files))
   }
 }
 
 /** Runs one operation of the tab at a time. */
 async function exclusive(id: string, run: () => Promise<void>) {
-  if (store().drafts[id]?.sending) return
-  update(id, () => ({ sending: true, failure: null }))
+  if (store().drafts[id]?.running) return
+  update(id, () => ({ running: true, failure: null }))
   try {
     await run()
   } catch (error) {
     reportError(error)
   } finally {
-    update(id, () => ({ sending: false }))
+    update(id, () => ({ running: false }))
   }
 }
 
 export const send = (id: string, paths: string[], files: FileStatus[]) =>
   exclusive(id, () => commit(id, paths, files))
 
-export const receiveFiles = (id: string, paths: string[]) =>
+export const receiveFiles = (id: string, paths?: string[]) =>
   exclusive(id, async () => {
-    await receive(id, paths)
+    if (await receive(id, paths)) update(id, () => ({ incoming: new Set<string>() }))
   })
 
 /** «Получить и повторить» of a commit refused with OUT_OF_DATE. */

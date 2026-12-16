@@ -37,7 +37,8 @@
     "refresh": "Refresh",
     "openFolder": "Show in Explorer",
     "select": "Select a working copy",
-    "offline": "No connection to the server. Local changes are tracked, sending and receiving are not available"
+    "offline": "No connection to the server. Local changes are tracked, sending and receiving are not available",
+    "receive": "Get"
   },
   "tabs": {
     "changes": "Changes",
@@ -245,7 +246,10 @@
     "gotConflicts": "New conflicts: {{count}}",
     "sent": "Commit #{{id}} sent",
     "locksReleased": "Nothing changed, locks released: {{count}}",
-    "notReverted": "Not all changes were undone"
+    "notReverted": "Not all changes were undone",
+    "showConflicts": "Show",
+    "inUse_one": "{{count}} file is used by another program (usually Unreal Editor). Close the project or run Sync from the editor",
+    "inUse_other": "{{count}} files are used by another program (usually Unreal Editor). Close the project or run Sync from the editor"
   },
   "menu": {
     "open": "Open",
@@ -270,5 +274,13 @@
   "unlockModified": {
     "title": "Unlock changed files?",
     "text": "You have changes that are not sent. Without the lock another member can change these files"
+  },
+  "incoming": {
+    "all": "Get all",
+    "selected": "Get the selected ({{n}})",
+    "selectAll": "Select all",
+    "empty": "You have all the changes",
+    "conflict": "will conflict",
+    "commit": "#{{id}}"
   }
 }

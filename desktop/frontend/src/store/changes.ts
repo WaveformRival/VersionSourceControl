@@ -1,4 +1,5 @@
-// What the tab «Изменения» keeps while another tab or working copy is shown.
+// What the tabs «Изменения» and «Входящие» keep while another tab or working
+// copy is shown.
 import { create } from 'zustand'
 
 import type { FailureLine, Grouping } from '../changes/model'
@@ -8,8 +9,10 @@ export interface Draft {
   toggled: ReadonlySet<string>
   message: string
   keepLocks: boolean
-  /** commit.create or sync.run of this tab runs. */
-  sending: boolean
+  /** The paths marked on the tab «Входящие». */
+  incoming: ReadonlySet<string>
+  /** commit.create or sync.run started here runs. */
+  running: boolean
   failure: Failure | null
 }
 
@@ -17,6 +20,8 @@ export interface Failure {
   code: string
   text: string
   lines: FailureLine[]
+  /** «Получить и повторить» of OUT_OF_DATE. */
+  retry?: () => void
 }
 
 export const emptyDraft: Draft = {
@@ -24,7 +29,8 @@ export const emptyDraft: Draft = {
   toggled: new Set(),
   message: '',
   keepLocks: false,
-  sending: false,
+  incoming: new Set(),
+  running: false,
   failure: null,
 }
 

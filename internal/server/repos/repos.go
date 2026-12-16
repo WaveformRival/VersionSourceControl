@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"avcs/internal/clock"
+	"avcs/internal/server/audit"
 	"avcs/internal/server/authz"
 	"avcs/internal/server/db"
 	"avcs/pkg/api"
@@ -256,7 +257,10 @@ func (s *Service) Create(ctx context.Context, actorID int64, req api.CreateRepoR
 			id, branchID, emptyHash[:], actorID, FirstCommitMessage, now); err != nil {
 			return fmt.Errorf("insert commit 0: %w", err)
 		}
-		return nil
+		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+			UserID: actorID, Action: audit.RepoCreate, Target: audit.RepoTarget(req.Name),
+			Details: api.Object{"repo_id": id, "default_branch": branch},
+		})
 	})
 	if err != nil {
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
@@ -399,7 +403,19 @@ func (s *Service) Update(ctx context.Context, acc *authz.Access, req api.UpdateR
 			cur.Description, cur.DefaultBranch, string(settingsJSON), acc.RepoID); err != nil {
 			return fmt.Errorf("update repository %d: %w", acc.RepoID, err)
 		}
-		return nil
+		changed := []string{}
+		if req.Description != nil {
+			changed = append(changed, "description")
+		}
+		if req.Settings != nil {
+			changed = append(changed, "settings")
+		}
+		if req.DefaultBranch != nil {
+			changed = append(changed, "default_branch")
+		}
+		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+			Action: audit.RepoUpdate, Target: audit.RepoTarget(acc.Name), Details: api.Object{"fields": changed},
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -418,7 +434,9 @@ func (s *Service) SetArchived(ctx context.Context, acc *authz.Access, archived b
 		if _, err := tx.ExecContext(ctx, `UPDATE repos SET archived = ? WHERE id = ?`, b2i(archived), acc.RepoID); err != nil {
 			return fmt.Errorf("archive repository %d: %w", acc.RepoID, err)
 		}
-		return nil
+		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+			Action: audit.RepoArchive, Target: audit.RepoTarget(acc.Name), Details: api.Object{"archived": archived},
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -469,7 +487,9 @@ func (s *Service) Delete(ctx context.Context, acc *authz.Access, confirm string)
 		} else if n == 0 {
 			return apierr.NewNotFound("repo")
 		}
-		return nil
+		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+			Action: audit.RepoDelete, Target: audit.RepoTarget(acc.Name), Details: api.Object{"repo_id": acc.RepoID},
+		})
 	})
 	if err != nil {
 		return err

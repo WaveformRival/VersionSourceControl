@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"avcs/internal/clock"
+	"avcs/internal/server/audit"
 	"avcs/internal/server/auth"
 	"avcs/internal/server/db"
 	"avcs/pkg/api"
@@ -165,7 +166,10 @@ func (s *Service) Create(ctx context.Context, req api.CreateUserRequest) (*api.U
 		if id, err = res.LastInsertId(); err != nil {
 			return fmt.Errorf("read the id of the new user: %w", err)
 		}
-		return nil
+		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+			Action: audit.UserCreate, Target: audit.UserTarget(id),
+			Details: api.Object{"login": req.Login, "is_admin": req.IsAdmin},
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -194,6 +198,19 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, req api.UpdateU
 		if err != nil {
 			return fmt.Errorf("read user %d: %w", id, err)
 		}
+		changed := api.Object{}
+		if req.DisplayName != nil {
+			changed["display_name"] = *req.DisplayName
+		}
+		if req.Email != nil {
+			changed["email"] = *req.Email
+		}
+		if req.IsAdmin != nil {
+			changed["is_admin"] = *req.IsAdmin
+		}
+		if req.Disabled != nil {
+			changed["disabled"] = *req.Disabled
+		}
 		if req.DisplayName != nil {
 			cur.DisplayName = *req.DisplayName
 		}
@@ -214,6 +231,9 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, req api.UpdateU
 			`UPDATE users SET display_name = ?, email = ?, is_admin = ?, disabled = ?, updated_at = ? WHERE id = ?`,
 			strings.TrimSpace(cur.DisplayName), cur.Email, b2i(cur.IsAdmin), b2i(cur.Disabled), db.FormatTime(now), id); err != nil {
 			return fmt.Errorf("update user %d: %w", id, err)
+		}
+		if err := audit.Record(ctx, tx, now, audit.Entry{Action: audit.UserUpdate, Target: audit.UserTarget(id), Details: changed}); err != nil {
+			return err
 		}
 		if cur.Disabled {
 			return auth.RevokeUserTokens(ctx, tx, id, 0, now)
@@ -279,6 +299,11 @@ func (s *Service) setPassword(ctx context.Context, tx *sql.Tx, id int64, hash st
 		return fmt.Errorf("store the password of user %d: %w", id, err)
 	} else if n == 0 {
 		return apierr.NewNotFound("user")
+	}
+	if err := audit.Record(ctx, tx, now, audit.Entry{
+		Action: audit.UserPasswordReset, Target: audit.UserTarget(id), Details: api.Object{"must_change_password": mustChange},
+	}); err != nil {
+		return err
 	}
 	return auth.RevokeUserTokens(ctx, tx, id, 0, now)
 }

@@ -70,6 +70,7 @@ func newAuthEnv(t *testing.T) *authEnv {
 	require.NoError(t, err)
 	require.NoError(t, srv.RegisterAuthRoutes(a, u))
 	require.NoError(t, srv.RegisterRepoRoutes(rs, authz.New(d)))
+	require.NoError(t, srv.RegisterAdminRoutes(d))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects}

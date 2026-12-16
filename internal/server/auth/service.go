@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"avcs/internal/clock"
+	"avcs/internal/server/audit"
 	"avcs/internal/server/config"
 	"avcs/internal/server/db"
 	"avcs/pkg/api"
@@ -120,7 +121,7 @@ func (s *Service) Login(ctx context.Context, req api.LoginRequest, ip string) (*
 		if err := s.hasher.VerifyUnknown(ctx, req.Password); err != nil {
 			return nil, err
 		}
-		return nil, s.failed(ctx, key, ip, now)
+		return nil, s.failed(ctx, key, ip, 0, now)
 	case err != nil:
 		return nil, err
 	}
@@ -129,7 +130,7 @@ func (s *Service) Login(ctx context.Context, req api.LoginRequest, ip string) (*
 		return nil, fmt.Errorf("check the password of user %d: %w", u.ID, err)
 	}
 	if !ok {
-		return nil, s.failed(ctx, key, ip, now)
+		return nil, s.failed(ctx, key, ip, u.ID, now)
 	}
 	if u.Disabled {
 		return nil, apierr.NewAccountDisabled()
@@ -167,8 +168,10 @@ func deviceName(s string) string {
 	return s
 }
 
-// failed records a failed attempt and returns the answer to give.
-func (s *Service) failed(ctx context.Context, key, ip string, now time.Time) error {
+// failed records a failed attempt and returns the answer to give. userID is
+// the account that was tried, 0 for an unknown login. The audit record never
+// carries the login text: people sometimes type a password into that field.
+func (s *Service) failed(ctx context.Context, key, ip string, userID int64, now time.Time) error {
 	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO login_attempts (login_key, ip, success, at) VALUES (?, ?, 0, ?)`, key, ip, db.FormatTime(now)); err != nil {
@@ -177,7 +180,11 @@ func (s *Service) failed(ctx context.Context, key, ip string, now time.Time) err
 		if _, err := tx.ExecContext(ctx, `DELETE FROM login_attempts WHERE at < ?`, db.FormatTime(now.Add(-attemptsKeep))); err != nil {
 			return fmt.Errorf("prune the attempts: %w", err)
 		}
-		return nil
+		entry := audit.Entry{UserID: userID, Action: audit.UserLoginFailed}
+		if userID != 0 {
+			entry.Target = audit.UserTarget(userID)
+		}
+		return audit.Record(audit.WithIP(ctx, ip), tx, now, entry)
 	})
 	if err != nil {
 		return err
@@ -368,6 +375,11 @@ func (s *Service) ChangePassword(ctx context.Context, who Identity, req api.Chan
 			`UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?`,
 			newHash, db.FormatTime(now), who.UserID); err != nil {
 			return fmt.Errorf("store the password of user %d: %w", who.UserID, err)
+		}
+		if err := audit.Record(ctx, tx, now, audit.Entry{
+			UserID: who.UserID, Action: audit.UserPasswordChange, Target: audit.UserTarget(who.UserID),
+		}); err != nil {
+			return err
 		}
 		return RevokeUserTokens(ctx, tx, who.UserID, who.TokenID, now)
 	})

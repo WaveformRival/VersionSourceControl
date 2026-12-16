@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"avcs/internal/server/audit"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
 	"avcs/pkg/brand"
@@ -127,6 +128,7 @@ func (s *Server) requestIDMiddleware(next http.Handler) http.Handler {
 		}
 		w.Header().Set(api.HeaderRequestID, id)
 		ctx := context.WithValue(r.Context(), stateKey, &reqState{id: id})
+		ctx = audit.WithIP(ctx, remoteHost(r.RemoteAddr)) // the audit records of this request carry it
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -240,5 +242,6 @@ func (s *Server) authenticate(r *http.Request) (*http.Request, error) {
 	if st := stateFrom(r.Context()); st != nil {
 		st.userID = p.UserID
 	}
-	return r.WithContext(context.WithValue(r.Context(), principalKey, p)), nil
+	ctx := context.WithValue(r.Context(), principalKey, p)
+	return r.WithContext(audit.WithActor(ctx, p.UserID)), nil
 }

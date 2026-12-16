@@ -54,8 +54,11 @@ func Pin(der []byte) string {
 
 // DisplayFingerprint returns the fingerprint in the form that people compare
 // with what the administrator knows (upper case pairs with colons, 07 §2).
-func DisplayFingerprint(der []byte) string {
-	h := strings.ToUpper(Pin(der))
+func DisplayFingerprint(der []byte) string { return displayPin(Pin(der)) }
+
+// displayPin turns a stored pin into the form that people compare.
+func displayPin(pin string) string {
+	h := strings.ToUpper(pin)
 	pairs := make([]string, 0, len(h)/2)
 	for i := 0; i+2 <= len(h); i += 2 {
 		pairs = append(pairs, h[i:i+2])

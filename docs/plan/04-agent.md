@@ -448,7 +448,7 @@ type Workspace struct {
 | `agent.settings.get` / `.set` | `{}` / частичный `Settings` | `Settings` | |
 | `agent.diagnostics` | `{dest_path}` | `{written_path}` (zip: логи и `agent.db` без токенов) | |
 | `auth.servers` | `{}` | `{servers: [{url, name, server_id, login, user, state}]}` | |
-| `auth.probe` | `{server_url}` | `{server_info, cert: {fingerprint, subject, not_after, trusted}}` | |
+| `auth.probe` | `{server_url}` | `{server_info, cert: {fingerprint, subject, not_after, trusted, pinned_fingerprint?}}`. `pinned_fingerprint` есть, только если сохранённый отпечаток не совпадает с предъявленным (сертификат сменился) | |
 | `auth.trust_certificate` | `{server_url, fingerprint}` | `{}` | |
 | `auth.login` | `{server_url, login, password}` | `{user}` | |
 | `auth.change_password` | `{server_url, old_password, new_password}` | `{}` | |
@@ -502,4 +502,5 @@ type Workspace struct {
 ## 13. Коды ошибок агента
 К серверным кодам (03 §2), которые передаются как есть, добавляются:
 `INVALID_PARAMS`, `UNKNOWN_METHOD`, `NOT_ALLOWED_FOR_CLIENT`, `WORKSPACE_NOT_FOUND`, `PATH_OUTSIDE_WORKSPACE`, `WORKSPACE_BUSY`, `SERVER_UNREACHABLE`, `AUTH_REQUIRED`, `CERT_UNTRUSTED`, `CERT_CHANGED`, `CONFLICTS_PRESENT`, `LOCAL_CHANGES_PRESENT`, `NOTHING_TO_COMMIT`, `FILE_IN_USE`, `FILE_CHANGED_DURING_UPLOAD`, `CANCELLED`, `ROOT_NOT_EMPTY`, `ROOT_OVERLAPS_WORKSPACE`, `INTERNAL`.
+К `RATE_LIMITED` агент добавляет `details {retry_after_sec}` из заголовка `Retry-After`: Desktop показывает, через сколько минут повторить.
 Коды `NOT_AT_HEAD` и `OUT_OF_DATE` агент возвращает и сам, по результатам локальной проверки. Тогда в `details` лежит `{paths: [...]}`.

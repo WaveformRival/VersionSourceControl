@@ -61,7 +61,7 @@
     "files_other": "{{done}} of {{count}} files"
   },
   "pages": {
-    "onboarding": "Add a working copy",
+    "onboarding": "Connect to a server",
     "settings": "Settings",
     "admin": "Administration",
     "unreal": "Unreal Engine"
@@ -110,5 +110,37 @@
     "CANCELLED": "The operation was cancelled",
     "ROOT_NOT_EMPTY": "The folder is not empty",
     "ROOT_OVERLAPS_WORKSPACE": "The folder overlaps another working copy"
+  },
+  "errorDetails": {
+    "rateLimited": "Too many attempts, retry in {{minutes}} min"
+  },
+  "onboarding": {
+    "title": "Connect to a server",
+    "address": "Server address",
+    "addressHint": "vcs.studio.local or https://vcs:7443",
+    "next": "Next",
+    "back": "Back",
+    "login": "Login",
+    "password": "Password",
+    "signIn": "Sign in",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat the password",
+    "changeTitle": "Change the password to continue",
+    "change": "Change the password",
+    "short": "At least {{min}} characters",
+    "mismatch": "The passwords differ",
+    "done": "You are signed in. The wizard for working copies comes in a later version"
+  },
+  "cert": {
+    "untrustedTitle": "The server uses its own certificate",
+    "untrustedText": "Compare the fingerprint with your administrator",
+    "fingerprint": "SHA-256 fingerprint",
+    "validUntil": "Valid until {{date}}",
+    "trust": "Trust",
+    "changedTitle": "The server certificate has changed! This may be an attack",
+    "old": "Old",
+    "new": "New",
+    "typeWord": "To trust the new certificate, type {{word}}",
+    "trustNew": "Trust the new one"
   }
 }

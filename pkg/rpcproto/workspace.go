@@ -240,6 +240,9 @@ type CertInfo struct {
 	Subject     string    `json:"subject"`
 	NotAfter    time.Time `json:"not_after"`
 	Trusted     bool      `json:"trusted"`
+	// PinnedFingerprint is the pinned certificate when the presented one
+	// differs from it: the certificate of a known server has changed.
+	PinnedFingerprint string `json:"pinned_fingerprint,omitempty"`
 }
 
 // AuthProbeResult is the result of auth.probe.

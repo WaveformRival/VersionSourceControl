@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -140,6 +141,8 @@ type Request struct {
 type Response struct {
 	Status int
 	Body   []byte
+	// RetryAfter is the Retry-After header of the answer, "" if there is none.
+	RetryAfter string
 }
 
 func (r Request) idempotent() bool {
@@ -234,7 +237,7 @@ func (c *Client) once(ctx context.Context, r Request, body []byte) (*Response, e
 	if err != nil {
 		return nil, err //nolint:wrapcheck // a broken body is a network error for the caller
 	}
-	return &Response{Status: resp.StatusCode, Body: data}, nil
+	return &Response{Status: resp.StatusCode, Body: data, RetryAfter: resp.Header.Get("Retry-After")}, nil
 }
 
 // send performs the HTTP exchange; the caller closes the body.
@@ -346,7 +349,7 @@ func (c *Client) stream(ctx context.Context, r Request, read func(io.Reader) err
 		if err != nil {
 			return err //nolint:wrapcheck // a network error
 		}
-		answer := &Response{Status: resp.StatusCode, Body: data}
+		answer := &Response{Status: resp.StatusCode, Body: data, RetryAfter: resp.Header.Get("Retry-After")}
 		c.afterResponse(r, answer)
 		return c.apiError(r, answer)
 	}
@@ -383,7 +386,12 @@ func (c *Client) apiError(r Request, resp *Response) error {
 		(e.Code == apierr.Unauthenticated || e.Code == apierr.TokenExpired) {
 		return rpcproto.NewError(rpcproto.CodeAuthRequired, "Требуется вход на сервер "+c.cfg.URL)
 	}
-	return rpcproto.FromAPI(e)
+	out := rpcproto.FromAPI(e)
+	if sec, err := strconv.Atoi(resp.RetryAfter); err == nil && sec > 0 && e.Code == apierr.RateLimited {
+		// The server says it in a header only; the desktop needs it (04 §13).
+		out = out.WithDetails(map[string]any{"retry_after_sec": sec})
+	}
+	return out
 }
 
 // Error is the error of an answer of Do that is not a success, as JSON returns it.

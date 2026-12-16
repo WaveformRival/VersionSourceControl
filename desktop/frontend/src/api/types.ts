@@ -505,9 +505,17 @@ export interface AuthServersResult {
   servers: AuthServer[]
 }
 
+export interface CertInfo {
+  fingerprint: string
+  subject: string
+  not_after: string
+  trusted: boolean
+  pinned_fingerprint?: string
+}
+
 export interface AuthProbeResult {
   server_info: ServerInfo
-  cert: { fingerprint: string; subject: string; not_after: string; trusted: boolean }
+  cert: CertInfo
 }
 
 export interface TrustCertParams {

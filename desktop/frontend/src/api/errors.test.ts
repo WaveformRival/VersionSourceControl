@@ -38,3 +38,12 @@ test('the error of a call is read and translated', async () => {
   expect(errorText(i18n.t, unknown)).toBe('text of the agent')
   expect(toAgentError(new Error('plain')).code).toBe('INTERNAL')
 })
+
+test('the pause after too many attempts is told in minutes', async () => {
+  const i18n = i18next.createInstance()
+  await i18n.init({ lng: 'ru', resources: { ru: { translation: ru } } })
+  const error = toAgentError(
+    new Error('{"code":"RATE_LIMITED","message":"wait","details":{"retry_after_sec":841}}'),
+  )
+  expect(errorText(i18n.t, error)).toBe('Слишком много попыток, повторите через 15 мин')
+})

@@ -6,9 +6,11 @@ import { toast, Toaster } from 'sonner'
 
 import { AgentService, SystemService } from '../bindings/avcs/desktop/services'
 import { createEventHandler } from './api/events'
+import { CertGuard } from './components/CertGuard'
 import { OperationsPanel } from './components/OperationsPanel'
 import { Sidebar } from './components/Sidebar'
 import { Button } from './components/ui/button'
+import { Onboarding } from './pages/Onboarding'
 import { Stub } from './pages/Stub'
 import { Workspace } from './pages/Workspace'
 import { useRouter } from './router'
@@ -35,6 +37,7 @@ function Page() {
   const { t } = useTranslation()
   const route = useRouter((s) => s.route)
   if (route.page === 'workspace') return <Workspace id={route.id} tab={route.tab} />
+  if (route.page === 'onboarding') return <Onboarding />
   return <Stub title={t(`pages.${route.page}`)} />
 }
 
@@ -47,6 +50,7 @@ function Shell() {
         <Page />
       </main>
       <OperationsPanel />
+      <CertGuard />
       <Toaster richColors theme="system" position="top-right" />
     </div>
   )

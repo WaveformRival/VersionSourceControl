@@ -126,10 +126,12 @@ func TestProbeReportsTheCertificate(t *testing.T) {
 	_, cert, err = serverclient.Probe(t.Context(), ts.URL, pin, "1.0.0")
 	require.NoError(t, err)
 	require.True(t, cert.Trusted)
+	require.Empty(t, cert.PinnedFingerprint)
 
 	_, cert, err = serverclient.Probe(t.Context(), ts.URL, strings.Repeat("0", 64), "1.0.0")
 	require.NoError(t, err)
 	require.False(t, cert.Trusted)
+	require.Equal(t, strings.Repeat("00:", 31)+"00", cert.PinnedFingerprint, "a changed certificate names the pinned one")
 }
 
 func TestProbeOfAForeignService(t *testing.T) {
@@ -329,4 +331,19 @@ func TestWatchBacksOffAndStopsOnAuth(t *testing.T) {
 	s := time.Second
 	require.Equal(t, []time.Duration{s, 2 * s, 4 * s, 8 * s, 16 * s, 30 * s, 30 * s}, pauses)
 	require.Equal(t, rpcproto.ConnAuthRequired, c.State())
+}
+
+// 04 §13: the Retry-After of RATE_LIMITED reaches the client of the agent.
+func TestRateLimitedCarriesRetryAfter(t *testing.T) {
+	ts, pin := tlsServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "900")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"RATE_LIMITED","message":"wait","details":{}}}`)) // test server
+	})
+	c := serverclient.New(serverclient.Config{URL: ts.URL, Pin: pin})
+	err := c.JSON(t.Context(), serverclient.Request{Method: http.MethodPost, Path: "/api/v1/auth/login", NoAuth: true}, nil)
+	var e *rpcproto.Error
+	require.ErrorAs(t, err, &e)
+	require.Equal(t, "RATE_LIMITED", e.Code)
+	require.EqualValues(t, 900, e.Details["retry_after_sec"])
 }

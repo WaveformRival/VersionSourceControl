@@ -1,5 +1,6 @@
 /** The query keys of 05 §1.2. */
 export const keys = {
+  certProbe: (url: string) => ['certProbe', url] as const,
   servers: ['servers'] as const,
   workspaces: ['workspaces'] as const,
   wsInfo: (id: string) => ['wsInfo', id] as const,

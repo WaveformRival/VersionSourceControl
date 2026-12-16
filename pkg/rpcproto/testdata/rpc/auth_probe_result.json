@@ -12,6 +12,7 @@
     "fingerprint": "ab12",
     "subject": "CN=vcs",
     "not_after": "2026-12-15T10:00:00Z",
-    "trusted": false
+    "trusted": false,
+    "pinned_fingerprint": "cd34"
   }
 }

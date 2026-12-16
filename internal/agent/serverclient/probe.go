@@ -77,6 +77,9 @@ func Probe(ctx context.Context, serverURL, pin, version string) (api.ServerInfo,
 	}
 	if pin != "" {
 		cert.Trusted = samePin(Pin(leaf.Raw), pin)
+		if !cert.Trusted {
+			cert.PinnedFingerprint = displayPin(pin)
+		}
 	} else {
 		cert.Trusted = verifyWithSystemRoots(leaf, inter, serverURL, time.Now())
 	}

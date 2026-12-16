@@ -36,5 +36,9 @@ export function toAgentError(error: unknown): AgentError {
 
 /** The text of an error for the user: by its code, else the message of the agent. */
 export function errorText(t: TFunction, error: AgentError): string {
+  const retry = error.details.retry_after_sec
+  if (error.code === 'RATE_LIMITED' && typeof retry === 'number') {
+    return t('errorDetails.rateLimited', { minutes: Math.max(1, Math.ceil(retry / 60)) })
+  }
   return t(`errors.${error.code}`, { ...error.details, defaultValue: error.message })
 }

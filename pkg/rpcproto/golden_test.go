@@ -119,7 +119,7 @@ var goldenCases = []struct {
 	{"auth_probe_result", rpcproto.AuthProbeResult{
 		ServerInfo: api.ServerInfo{Product: "AVCS", Version: "1.0.0", APIVersion: 1, MinClientVersion: "1.0.0",
 			ServerID: "uuid", ServerName: "Studio VCS", Time: t0},
-		Cert: rpcproto.CertInfo{Fingerprint: "ab12", Subject: "CN=vcs", NotAfter: t0, Trusted: false},
+		Cert: rpcproto.CertInfo{Fingerprint: "ab12", Subject: "CN=vcs", NotAfter: t0, Trusted: false, PinnedFingerprint: "cd34"},
 	}},
 	{"trust_cert_params", rpcproto.TrustCertParams{ServerURL: "https://vcs:7443", Fingerprint: "ab12"}},
 	{"auth_login_params", rpcproto.AuthLoginParams{ServerURL: "https://vcs:7443", Login: "ivan", Password: "secret"}},

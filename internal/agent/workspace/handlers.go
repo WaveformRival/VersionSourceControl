@@ -156,6 +156,56 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return r.Resolve(c.Context, p, opID, progress)
 	})
+	s.Handle(rpcproto.MethodHistoryList, func(c *rpc.Call) (any, error) {
+		var p rpcproto.HistoryListParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.History(c.Context, p)
+	})
+	s.Handle(rpcproto.MethodHistoryCommit, func(c *rpc.Call) (any, error) {
+		var p rpcproto.HistoryCommitParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.HistoryCommit(c.Context, p)
+	})
+	s.Handle(rpcproto.MethodFilesExportRevision, func(c *rpc.Call) (any, error) {
+		var p rpcproto.ExportRevisionParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		var progress func(rpcproto.Progress)
+		if c.Op != nil {
+			progress = c.Op.Report
+		}
+		return r.ExportRevision(c.Context, p, progress)
+	})
+	s.Handle(rpcproto.MethodBranchesList, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceIDParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.Branches(c.Context, p.WorkspaceID)
+	})
+	s.Handle(rpcproto.MethodBranchesCreate, func(c *rpc.Call) (any, error) {
+		var p rpcproto.BranchesCreateParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.CreateBranch(c.Context, p)
+	})
+	s.Handle(rpcproto.MethodBranchesSwitch, func(c *rpc.Call) (any, error) {
+		var p rpcproto.BranchesSwitchParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		opID, progress := p.OpID, func(rpcproto.Progress) {}
+		if c.Op != nil {
+			opID, progress = c.Op.ID, c.Op.Report
+		}
+		return r.SwitchBranch(c.Context, p, opID, progress)
+	})
 	s.Handle(rpcproto.MethodWorkspaceRemove, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceRemoveParams
 		if err := c.Params(&p); err != nil {

@@ -410,7 +410,8 @@ func (r *Registry) currentUser(ctx context.Context, serverURL string) (int64, er
 	return srv.User.ID, nil
 }
 
-// Status answers status.get. The history of include_history comes with history.list.
+// Status answers status.get. The history of include_history needs the server:
+// without it the statuses come without history (04 §8.4).
 func (r *Registry) Status(ctx context.Context, p rpcproto.StatusParams) (rpcproto.StatusResult, error) {
 	var res rpcproto.StatusResult
 	w, err := r.Get(p.WorkspaceID)
@@ -434,6 +435,11 @@ func (r *Registry) Status(ctx context.Context, p rpcproto.StatusParams) (rpcprot
 	res.Files = w.status(q)
 	if !q.recursive && len(q.rels) == 1 && w.isFolder(q.rels[0]) {
 		res.Dirs = w.dirs(q.rels[0])
+	}
+	if p.IncludeHistory {
+		if res.History, err = r.revisions(ctx, w, res.Files, p.HistoryLimit); err != nil {
+			r.o.Options.Logger.Warn("read the history", "workspace", p.WorkspaceID, "error", err)
+		}
 	}
 	return res, nil
 }

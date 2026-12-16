@@ -34,6 +34,8 @@ type RegistryOptions struct {
 	Store   *store.Store
 	Servers Servers
 	Options Options
+	// Revisions is the folder of the exported revisions (04 §6.8).
+	Revisions string
 	// Events receives workspace_changed (may be nil).
 	Events Publisher
 	// RescanEvery overrides the setting full_rescan_minutes (tests).

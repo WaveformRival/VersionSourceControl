@@ -136,7 +136,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	})
 	manager.Register(srv)
 	workspaces := workspace.NewRegistry(workspace.RegistryOptions{
-		Store: st, Servers: manager, Events: hub, Options: workspace.Options{Clock: o.Clock, Logger: log},
+		Store: st, Servers: manager, Events: hub, Revisions: cfg.RevisionsPath(), Options: workspace.Options{Clock: o.Clock, Logger: log},
 	})
 	if err := workspaces.Open(runCtx); err != nil {
 		log.Error("open the working copies", "error", err)

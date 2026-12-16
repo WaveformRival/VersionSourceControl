@@ -121,6 +121,13 @@ type Workspace struct {
 	stale    staleSet
 	noAccess bool
 
+	headMu sync.Mutex // one update of the head at a time
+
+	// roKnown and roSettings are the settings the read-only attributes of all
+	// files were last applied with (under mu).
+	roKnown    bool
+	roSettings api.RepoSettings
+
 	opMu sync.Mutex // one heavy operation at a time (04 §3.1)
 	busy atomic.Pointer[rpcproto.BusyOp]
 }
@@ -212,15 +219,27 @@ func (w *Workspace) SetIgnore(text string) {
 	w.ignoreM = ignore.New(text)
 }
 
-// SetLocks replaces the locks of the repository.
-func (w *Workspace) SetLocks(locks []api.Lock) {
+// SetLocks replaces the locks of the repository and returns the keys of the
+// files whose lock or its owner changed.
+func (w *Workspace) SetLocks(locks []api.Lock) (changed []string) {
 	m := make(map[string]api.Lock, len(locks))
 	for _, l := range locks {
 		m[paths.PathKey(l.Path)] = l
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	for k, l := range m {
+		if old, ok := w.locks[k]; !ok || old.Owner.ID != l.Owner.ID {
+			changed = append(changed, k)
+		}
+	}
+	for k := range w.locks {
+		if _, ok := m[k]; !ok {
+			changed = append(changed, k)
+		}
+	}
 	w.locks = m
+	return changed
 }
 
 // Summary is the part of WorkspaceInfo that the model knows.

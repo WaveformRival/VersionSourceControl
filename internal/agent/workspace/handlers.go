@@ -60,6 +60,17 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return r.Incoming(p.WorkspaceID)
 	})
+	s.Handle(rpcproto.MethodSyncRun, func(c *rpc.Call) (any, error) {
+		var p rpcproto.SyncParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		opID, progress := p.OpID, func(rpcproto.Progress) {}
+		if c.Op != nil {
+			opID, progress = c.Op.ID, c.Op.Report
+		}
+		return r.Sync(c.Context, p, opID, progress)
+	})
 	s.Handle(rpcproto.MethodWorkspaceRemove, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceRemoveParams
 		if err := c.Params(&p); err != nil {

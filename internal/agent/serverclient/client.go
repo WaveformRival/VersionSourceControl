@@ -259,6 +259,19 @@ func (c *Client) send(ctx context.Context, r Request, body []byte) (*http.Respon
 	return resp, nil
 }
 
+// Bytes sends the request and returns the body of a successful answer; an
+// error answer of the server becomes an *rpcproto.Error, as in JSON.
+func (c *Client) Bytes(ctx context.Context, r Request) ([]byte, error) {
+	resp, err := c.Do(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Status >= 200 && resp.Status < 300 {
+		return resp.Body, nil
+	}
+	return nil, c.apiError(r, resp)
+}
+
 // Stream sends an idempotent request and gives the body of a successful answer
 // to read as it arrives. After a network error it starts over, so read must not
 // keep what an earlier call collected.

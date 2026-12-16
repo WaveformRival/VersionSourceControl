@@ -195,12 +195,12 @@ func (r *Registry) update(ctx context.Context, t target, need staleSet, lockPath
 		defer w.mu.Unlock()
 		w.stale &^= part
 	}
-	changed := func(reason string, list []string) {
-		r.publish(t.id, rpcproto.EventWorkspaceChanged, rpcproto.WorkspaceChanged{WorkspaceID: t.id, Paths: list, Reason: reason})
-	}
+	changed := func(reason string, list []string) { r.changed(ctx, t.id, list, reason) }
 	repoPath := "/api/v1/repos/" + url.PathEscape(meta.Repo)
 
-	// 04 §7 (read-only attributes) is applied after these from T3.8 and T3.11 on.
+	var relocked []string
+	// The read-only rule (04 §7) is applied when the locks are known.
+	defer func() { r.applyReadOnly(ctx, w, relocked) }()
 	if need&staleRepo != 0 {
 		var repo api.Repo
 		err := c.JSON(ctx, serverclient.Request{Method: http.MethodGet, Path: repoPath}, &repo)
@@ -236,7 +236,7 @@ func (r *Registry) update(ctx context.Context, t target, need staleSet, lockPath
 			log.Warn("read the locks", "error", err)
 			return
 		}
-		w.SetLocks(res.Locks)
+		relocked = w.SetLocks(res.Locks)
 		done(staleLocks)
 		if len(lockPaths) == 0 {
 			lockPaths = nil // all of them
@@ -254,6 +254,8 @@ func (w *Workspace) setNoAccess(on bool) {
 // updateHead brings the head table to the head of the branch (04 §9.3) and
 // tells whether it moved.
 func (w *Workspace) updateHead(ctx context.Context, c *serverclient.Client, repoPath string) (bool, error) {
+	w.headMu.Lock()
+	defer w.headMu.Unlock()
 	meta := w.Meta()
 	var branches struct {
 		Branches []api.Branch `json:"branches"`
@@ -307,29 +309,38 @@ func readNDJSON[H, E any](r io.Reader, header *H, add func(E) error) error {
 	}
 }
 
-func (w *Workspace) loadSnapshot(ctx context.Context, c *serverclient.Client, repoPath string, commit int64) error {
-	var entries []api.SnapshotEntry
+// snapshot reads the files of a commit, by PathKey.
+func (w *Workspace) snapshot(ctx context.Context, c *serverclient.Client, repoPath string, commit int64) (map[string]*HeadRec, error) {
+	entries := map[string]*HeadRec{}
 	err := c.Stream(ctx, serverclient.Request{
 		Method: http.MethodGet, Path: repoPath + "/snapshot",
 		Query: url.Values{"commit": {strconv.FormatInt(commit, 10)}},
 	}, func(r io.Reader) error {
-		entries = entries[:0]
+		clear(entries)
 		var header struct{}
 		return readNDJSON(r, &header, func(e api.SnapshotEntry) error {
 			if err := paths.Validate(e.Path); err != nil {
 				return fmt.Errorf("a path of the server: %w", err)
 			}
-			entries = append(entries, e)
+			entries[paths.PathKey(e.Path)] = &HeadRec{Path: e.Path, Blob: e.Blob, Size: e.Size, Commit: e.Commit}
 			return nil
 		})
 	})
 	if err != nil {
-		return fmt.Errorf("read the snapshot %d: %w", commit, err)
+		return nil, fmt.Errorf("read the snapshot %d: %w", commit, err)
+	}
+	return entries, nil
+}
+
+func (w *Workspace) loadSnapshot(ctx context.Context, c *serverclient.Client, repoPath string, commit int64) error {
+	entries, err := w.snapshot(ctx, c, repoPath, commit)
+	if err != nil {
+		return err
 	}
 	w.Update(func(tx *Tx) {
 		tx.ResetHead()
 		for _, e := range entries {
-			tx.PutHead(HeadRec{Path: e.Path, Blob: e.Blob, Size: e.Size, Commit: e.Commit})
+			tx.PutHead(*e)
 			w.healHead(tx, e.Path)
 		}
 		tx.SetHeadCommit(&commit)
@@ -388,4 +399,34 @@ func (w *Workspace) healHead(tx *Tx, path string) {
 	if !sameRec(cur, rec) {
 		tx.PutFile(rec)
 	}
+}
+
+// applyReadOnly brings the attributes in step after a change of the settings
+// or of the locks (04 §7): all files when the settings differ from those of
+// the last pass, else those whose locks changed.
+func (r *Registry) applyReadOnly(ctx context.Context, w *Workspace, relocked []string) {
+	w.mu.Lock()
+	// Without the settings of the server nothing is known about what to protect.
+	if w.closed || w.noAccess || w.repo.Name == "" || w.stale&(staleRepo|staleLocks) != 0 {
+		w.mu.Unlock()
+		return // the pass waits until both are read
+	}
+	s := w.repo.Settings
+	all := !w.roKnown || w.roSettings.EnforceReadonly != s.EnforceReadonly ||
+		!slices.Equal(w.roSettings.LockablePatterns, s.LockablePatterns)
+	w.roKnown, w.roSettings = true, s
+	server := w.meta.ServerURL
+	w.mu.Unlock()
+	if !all && len(relocked) == 0 {
+		return
+	}
+	userID, err := r.currentUser(ctx, server)
+	if err != nil {
+		w.o.Logger.Warn("read the server", "server", server, "error", err)
+		return
+	}
+	if all {
+		relocked = nil
+	}
+	w.applyReadOnly(relocked, userID)
 }

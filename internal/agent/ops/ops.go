@@ -67,16 +67,30 @@ type Op struct {
 // operation is canceled. direct, when not nil, receives the progress of this
 // operation in addition to the sink (it is the progress frame of the caller's connection).
 func (r *Registry) Start(parent context.Context, kind, workspaceID string, direct func(rpcproto.Progress)) *Op {
+	op, _ := r.StartWithID(parent, "", kind, workspaceID, direct) // a new id is never taken
+	return op
+}
+
+// StartWithID is Start with the op_id that the client chose (04 §6); an empty
+// id gets a new one. It reports false when an operation with the id runs.
+func (r *Registry) StartWithID(parent context.Context, id, kind, workspaceID string, direct func(rpcproto.Progress)) (*Op, bool) {
+	if id == "" {
+		id = uuid.NewString()
+	}
 	ctx, cancel := context.WithCancel(parent)
 	op := &Op{
-		ID: uuid.NewString(), Kind: kind, WorkspaceID: workspaceID, StartedAt: r.clk.Now(),
+		ID: id, Kind: kind, WorkspaceID: workspaceID, StartedAt: r.clk.Now(),
 		r: r, ctx: ctx, cancel: cancel, direct: direct,
 	}
 	r.mu.Lock()
-	r.ops[op.ID] = op
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.ops[id] != nil {
+		cancel()
+		return nil, false
+	}
+	r.ops[id] = op
 	r.wg.Add(1)
-	return op
+	return op, true
 }
 
 // Context is canceled by ops.cancel, by the shutdown of the agent and when the operation ends.

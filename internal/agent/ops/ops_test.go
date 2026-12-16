@@ -159,3 +159,19 @@ func TestToError(t *testing.T) {
 	require.Same(t, pe, ops.ToError(pe))
 	require.Equal(t, "LOCKED_BY_OTHER", ops.ToError(apierr.NewLockedByOther(nil)).Code)
 }
+
+// The client chooses the op_id (04 §6), so that it can cancel the operation.
+func TestStartWithTheIDOfTheClient(t *testing.T) {
+	r := ops.New(clock.NewFake(t0), nil)
+	op, ok := r.StartWithID(t.Context(), "mine", "sync.run", "ws1", nil)
+	require.True(t, ok)
+	require.Equal(t, "mine", op.ID)
+	_, ok = r.StartWithID(t.Context(), "mine", "sync.run", "ws2", nil)
+	require.False(t, ok, "taken")
+	require.True(t, r.Cancel("mine"))
+	require.ErrorIs(t, op.Context().Err(), context.Canceled)
+	op.Finish(nil)
+	again, ok := r.StartWithID(t.Context(), "mine", "sync.run", "ws1", nil)
+	require.True(t, ok, "free after the end")
+	again.Finish(nil)
+}

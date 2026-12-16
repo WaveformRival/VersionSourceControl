@@ -121,7 +121,21 @@ func Open(ctx context.Context, root string, o Options) (_ *Workspace, err error)
 	if err := w.loadIgnore(); err != nil {
 		return nil, err
 	}
+	w.cleanTmp()
 	return w, nil
+}
+
+// cleanTmp removes what an interrupted download left (04 §6.6).
+func (w *Workspace) cleanTmp() {
+	entries, err := os.ReadDir(TmpDir(w.root))
+	if err != nil {
+		return // made again when it is needed
+	}
+	for _, e := range entries {
+		if err := os.Remove(filepath.Join(TmpDir(w.root), e.Name())); err != nil {
+			w.o.Logger.Warn("remove a temporary file", "root", w.root, "error", err)
+		}
+	}
 }
 
 func (w *Workspace) load(ctx context.Context) error {

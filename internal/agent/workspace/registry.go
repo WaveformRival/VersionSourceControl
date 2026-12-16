@@ -69,6 +69,14 @@ type item struct {
 
 	stopScans context.CancelFunc
 	scansDone chan struct{}
+
+	sent counters // of the last workspace_info (under the mu of the registry)
+}
+
+// counters are what workspace_info is sent for when they change (04 §11.4).
+type counters struct {
+	incoming, changes, conflicts, excluded, locks int
+	head                                          int64
 }
 
 // NewRegistry returns a Registry; Open fills it.
@@ -244,11 +252,39 @@ func (r *Registry) scan(ctx context.Context, id string, w *Workspace, scopes []s
 	if err := w.scanPaths(ctx, scopes, progress, spelled); err != nil {
 		return err
 	}
-	if r.o.Events != nil {
-		r.o.Events.Publish(id, rpcproto.EventWorkspaceChanged,
-			rpcproto.WorkspaceChanged{WorkspaceID: id, Paths: scopes, Reason: rpcproto.ReasonScan})
-	}
+	r.changed(ctx, id, scopes, rpcproto.ReasonScan)
 	return nil
+}
+
+// changed tells the subscribers that files may have another status, and, when
+// the counters of the working copy changed, its new description.
+func (r *Registry) changed(ctx context.Context, id string, list []string, reason string) {
+	if r.o.Events == nil {
+		return
+	}
+	r.publish(id, rpcproto.EventWorkspaceChanged, rpcproto.WorkspaceChanged{WorkspaceID: id, Paths: list, Reason: reason})
+	info, err := r.Info(ctx, id)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.o.Options.Logger.Warn("describe the working copy", "workspace", id, "error", err)
+		}
+		return
+	}
+	now := counters{incoming: info.IncomingCount, changes: info.ChangeCount, conflicts: info.ConflictCount,
+		excluded: info.ExcludedCount, locks: info.MyLocksCount}
+	if info.HeadCommit != nil {
+		now.head = *info.HeadCommit + 1
+	}
+	r.mu.Lock()
+	it := r.items[id]
+	differs := it != nil && it.sent != now
+	if differs {
+		it.sent = now
+	}
+	r.mu.Unlock()
+	if differs {
+		r.publish(id, rpcproto.EventWorkspaceInfo, info)
+	}
 }
 
 // Refresh scans a working copy, or the given paths of it, which may be

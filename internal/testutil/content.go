@@ -7,12 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"avcs/pkg/api"
+	"avcs/pkg/core/chunker"
+	"avcs/pkg/core/compress"
 	"avcs/pkg/core/hash"
 )
 
@@ -59,28 +62,42 @@ func (s *TestServer) Commit(t *testing.T, repo, message string, changes ...Chang
 	return res.Commit.ID
 }
 
-// upload stores a small content as a blob of one chunk.
+// upload stores a content as a blob, chunked and compressed as the agent does it.
 func (s *TestServer) upload(t *testing.T, repo, content string) hash.Hash {
 	t.Helper()
-	h := hash.Sum([]byte(content))
+	var chunks []map[string]any
+	blob, _, err := chunker.Split(t.Context(), strings.NewReader(content), func(c chunker.Chunk, data []byte) error {
+		stored, code := compress.Encode(data)
+		s.putChunk(t, repo, c.Hash, code, len(data), stored)
+		chunks = append(chunks, map[string]any{"h": c.Hash, "s": c.Size})
+		return nil
+	})
+	require.NoError(t, err)
+	if chunks == nil {
+		chunks = []map[string]any{}
+	}
+	s.do(t, s.AdminToken, http.MethodPost, "/api/v1/repos/"+repo+"/blobs", map[string]any{"blobs": []map[string]any{{
+		"hash": blob, "size": len(content), "chunks": chunks,
+	}}}, nil)
+	return blob
+}
+
+func (s *TestServer) putChunk(t *testing.T, repo string, h hash.Hash, code, size int, stored []byte) {
+	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut,
-		s.URL+"/api/v1/repos/"+repo+"/chunks/"+h.String(), bytes.NewReader([]byte(content)))
+		s.URL+"/api/v1/repos/"+repo+"/chunks/"+h.String(), bytes.NewReader(stored))
 	require.NoError(t, err)
 	req.Header.Set(api.HeaderClient, clientHeader)
 	req.Header.Set("Authorization", "Bearer "+s.AdminToken)
 	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("X-AVCS-Compression", "0")
-	req.Header.Set("X-AVCS-Raw-Size", strconv.Itoa(len(content)))
+	req.Header.Set("X-AVCS-Compression", strconv.Itoa(code))
+	req.Header.Set("X-AVCS-Raw-Size", strconv.Itoa(size))
 	resp, err := s.http.Do(req)
 	require.NoError(t, err)
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Less(t, resp.StatusCode, 300, "upload a chunk: %s", data)
-	s.do(t, s.AdminToken, http.MethodPost, "/api/v1/repos/"+repo+"/blobs", map[string]any{"blobs": []map[string]any{{
-		"hash": h, "size": len(content), "chunks": []map[string]any{{"h": h, "s": len(content)}},
-	}}}, nil)
-	return h
 }
 
 // Backup copies the data of the server, which is stopped meanwhile.

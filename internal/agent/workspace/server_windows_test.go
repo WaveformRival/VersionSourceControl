@@ -18,6 +18,7 @@ import (
 	"avcs/internal/agent/serverclient"
 	"avcs/internal/agent/workspace"
 	"avcs/pkg/api"
+	"avcs/pkg/core/frames"
 	"avcs/pkg/core/hash"
 	"avcs/pkg/rpcproto"
 )
@@ -34,7 +35,10 @@ type fakeServer struct {
 	settings api.RepoSettings
 	gone     bool // the repository answers 404
 	broken   bool // every request answers 500
-	asked    []string
+	corrupt  int  // how many of the next chunk downloads send wrong bytes
+	// onDownload runs while the chunks are being sent.
+	onDownload func()
+	asked      []string
 }
 
 func (f *fakeServer) set(change func()) {
@@ -79,6 +83,40 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = enc.Encode(api.DiffHeader{To: f.head})
 		for _, e := range f.diff {
 			_ = enc.Encode(e)
+		}
+	case what == "blobs/manifests":
+		var req api.HashesRequest
+		_ = json.NewDecoder(r.Body).Decode(&req) // a test request
+		var res api.ManifestsResponse
+		for _, c := range f.files {
+			h := hash.Sum([]byte(c))
+			if slices.Contains(req.Hashes, h) {
+				res.Manifests = append(res.Manifests, api.Manifest{Hash: h, Size: int64(len(c)),
+					Chunks: []api.ManifestChunk{{Hash: h, Size: int64(len(c)), StoredSize: int64(len(c))}}})
+			}
+		}
+		_ = enc.Encode(res)
+	case what == "chunks/batch-download":
+		var req api.HashesRequest
+		_ = json.NewDecoder(r.Body).Decode(&req) // a test request
+		if f.onDownload != nil {
+			f.onDownload()
+		}
+		bad := f.corrupt > 0
+		if bad {
+			f.corrupt--
+		}
+		out := frames.NewWriter(w)
+		for _, h := range req.Hashes {
+			for _, c := range f.files {
+				if hash.Sum([]byte(c)) == h {
+					if bad {
+						c = strings.ToUpper(c)
+					}
+					_ = out.WriteFrame(h, 0, len(c), []byte(c)) // the client checks what it gets
+					break
+				}
+			}
 		}
 	case what == "locks":
 		_ = enc.Encode(api.LocksResponse{Locks: f.locks})

@@ -229,12 +229,18 @@ func (c *conn) dispatch(ctx context.Context, m *rpcproto.Message) (*Call, *rpcpr
 	if rpcproto.IsLong(m.Method) && c.s.o.Ops != nil {
 		var wsParam struct {
 			WorkspaceID string `json:"workspace_id"`
+			OpID        string `json:"op_id"`
 		}
-		_ = json.Unmarshal(m.Params, &wsParam) // best effort: the id only labels the operation
-		call.Op = c.s.o.Ops.Start(ctx, m.Method, wsParam.WorkspaceID, func(p rpcproto.Progress) {
+		_ = json.Unmarshal(m.Params, &wsParam) // best effort: the handler reports bad params
+		op, ok := c.s.o.Ops.StartWithID(ctx, wsParam.OpID, m.Method, wsParam.WorkspaceID, func(p rpcproto.Progress) {
 			_ = c.send(rpcproto.NewProgressMessage(m.ID, p)) // a lost progress frame is harmless: the final answer follows
 		})
-		call.Context = call.Op.Context()
+		if !ok {
+			return call, rpcproto.NewErrorMessage(m.ID,
+				rpcproto.NewError(rpcproto.CodeInvalidParams, "Операция с таким op_id уже идёт"))
+		}
+		call.Op = op
+		call.Context = op.Context()
 	}
 
 	result, err := c.run(h, call)

@@ -10,6 +10,7 @@ import type {
   HistoryListResult,
   IncomingResult,
   LocksResult,
+  ReposResult,
   StatusResult,
   WorkspaceInfo,
   WorkspacesResult,
@@ -45,11 +46,21 @@ export const useIncoming = (id: string) =>
     queryFn: () => call<IncomingResult>('incoming.list', { workspace_id: id }),
   })
 
-export const useDirStatus = (id: string, dir: string) =>
+/** A folder of the tree of «Файлы»: the root is read with no paths. */
+export const dirStatusQuery = (id: string, dir: string) => ({
+  queryKey: keys.status(id, dir),
+  queryFn: () =>
+    call<StatusResult>('status.get', {
+      workspace_id: id,
+      paths: dir ? [dir] : [],
+      recursive: false,
+    }),
+})
+
+export const useRepos = (serverUrl: string) =>
   useQuery({
-    queryKey: keys.status(id, dir),
-    queryFn: () =>
-      call<StatusResult>('status.get', { workspace_id: id, paths: [dir], recursive: false }),
+    queryKey: keys.repos(serverUrl),
+    queryFn: () => call<ReposResult>('repos.list', { server_url: serverUrl }),
   })
 
 export const useLocks = (id: string) =>

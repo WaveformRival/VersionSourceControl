@@ -16,9 +16,10 @@ import { cn } from '../lib/utils'
 import { tabs, useRouter, type Tab } from '../router'
 import { emptyDraft, useChangesStore } from '../store/changes'
 import { Changes } from './Changes'
+import { Files } from './Files'
 import { History } from './History'
 import { Incoming } from './Incoming'
-import { Stub } from './Stub'
+import { Locks } from './Locks'
 
 function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
   const { t } = useTranslation()
@@ -133,7 +134,8 @@ export function Workspace({ id, tab, path }: { id?: string; tab: Tab; path?: str
         {tab === 'history' && (
           <History key={`${workspace.id}:${path}`} workspace={workspace} path={path} />
         )}
-        {(tab === 'files' || tab === 'locks') && <Stub />}
+        {tab === 'files' && <Files key={workspace.id} workspace={workspace} />}
+        {tab === 'locks' && <Locks key={workspace.id} workspace={workspace} />}
       </div>
       {failure && (
         <FailureDialog

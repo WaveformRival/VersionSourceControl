@@ -163,13 +163,13 @@ export async function lock(id: string, paths: string[]) {
 }
 
 /** Returns false when changed files need a confirmation to be unlocked. */
-export async function unlock(id: string, paths: string[], allowModified: boolean) {
+export async function unlock(id: string, paths: string[], allowModified: boolean, force = false) {
   try {
     await call('locks.release', {
       workspace_id: id,
       paths,
       allow_modified: allowModified,
-      force_others: false,
+      force_others: force,
     })
   } catch (error) {
     if (error instanceof AgentError && error.code === 'LOCAL_CHANGES_PRESENT') return false

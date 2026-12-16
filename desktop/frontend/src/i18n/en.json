@@ -260,7 +260,8 @@
     "include": "Include",
     "lock": "Lock",
     "unlock": "Unlock",
-    "copy": "Copy path"
+    "copy": "Copy path",
+    "receive": "Get"
   },
   "revert": {
     "title": "Undo changes (files: {{count}})?",
@@ -303,5 +304,29 @@
     "restoreText": "The content of the file will be replaced by the old version",
     "restoreLoses": "You have changes of this file that are not sent. They will be lost for good",
     "restoreConfirm": "Return"
+  },
+  "remote": {
+    "outdated": "newer version",
+    "new_on_server": "new on the server",
+    "deleted_on_server": "deleted on the server"
+  },
+  "files": {
+    "name": "Name",
+    "status": "Status",
+    "lock": "Lock",
+    "size": "Size",
+    "version": "#have / #server",
+    "empty": "No files"
+  },
+  "locks": {
+    "filter": "Filter",
+    "all": "All",
+    "mine": "Mine",
+    "others": "Of others",
+    "empty": "No locks",
+    "release": "Release",
+    "force": "Force release",
+    "forceTitle": "Release the lock of another user?",
+    "forceText": "{{name}} may lose unsaved work"
   }
 }

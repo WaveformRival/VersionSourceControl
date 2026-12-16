@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { SystemService } from '../../../bindings/avcs/desktop/services'
 import type { FileStatus } from '../../api/types'
 import { lock, reportError, setExcluded, unlock } from '../../changes/actions'
+import { isOutdated } from '../../files/model'
 import { useRouter } from '../../router'
 
 function Item({
@@ -34,6 +35,7 @@ export function FileMenu({
   targets,
   onRevert,
   onUnlockModified,
+  onReceive,
   children,
 }: {
   workspaceId: string
@@ -42,6 +44,8 @@ export function FileMenu({
   targets: () => FileStatus[]
   onRevert: (files: FileStatus[]) => void
   onUnlockModified: (paths: string[]) => void
+  /** «Получить» of an outdated file, on the tab «Файлы». */
+  onReceive?: (paths: string[]) => void
   children: ReactNode
 }) {
   return (
@@ -55,6 +59,7 @@ export function FileMenu({
             targets={targets}
             onRevert={onRevert}
             onUnlockModified={onUnlockModified}
+            onReceive={onReceive}
           />
         </ContextMenu.Content>
       </ContextMenu.Portal>
@@ -69,6 +74,7 @@ function Items({
   targets,
   onRevert,
   onUnlockModified,
+  onReceive,
 }: Omit<Parameters<typeof FileMenu>[0], 'children'>) {
   const { t } = useTranslation()
   const go = useRouter((s) => s.go)
@@ -79,10 +85,17 @@ function Items({
 
   const excluded = files.filter((f) => f.local === 'excluded')
   const excludable = files.filter((f) => !f.tracked && f.local === 'added')
-  const revertable = files.filter((f) => f.local !== 'excluded')
+  const revertable = files.filter(
+    (f) =>
+      f.local === 'modified' ||
+      f.local === 'added' ||
+      f.local === 'deleted' ||
+      f.local === 'conflicted',
+  )
+  const outdated = files.filter(isOutdated)
   const lockable = files.filter((f) => f.lockable && f.tracked && !f.lock)
   const mine = files.filter((f) => f.lock?.is_mine)
-  const absent = file.local === 'deleted'
+  const absent = file.local === 'deleted' || file.local === 'absent'
 
   const release = async () => {
     const list = paths(mine)
@@ -104,7 +117,7 @@ function Items({
         {t('menu.explorer')}
       </Item>
       <Item
-        disabled={!file.tracked}
+        disabled={!file.tracked && file.head_commit === null}
         onSelect={() => go({ page: 'workspace', id: workspaceId, tab: 'history', path: file.path })}
       >
         {t('menu.history')}
@@ -129,6 +142,9 @@ function Items({
       )}
       {mine.length > 0 && (
         <Item onSelect={() => void release()}>{count(t('menu.unlock'), mine)}</Item>
+      )}
+      {onReceive && outdated.length > 0 && (
+        <Item onSelect={() => onReceive(paths(outdated))}>{t('menu.receive')}</Item>
       )}
       <Item onSelect={() => void navigator.clipboard.writeText(file.abs_path)}>
         {t('menu.copy')}

@@ -1,0 +1,104 @@
+import { FolderOpen, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+
+import { SystemService } from '../../bindings/avcs/desktop/services'
+import { call } from '../api/agent'
+import { errorText, toAgentError } from '../api/errors'
+import { useWorkspaces } from '../api/hooks'
+import type { WorkspaceInfo } from '../api/types'
+import { Button } from '../components/ui/button'
+import { cn } from '../lib/utils'
+import { tabs, useRouter, type Tab } from '../router'
+import { Stub } from './Stub'
+
+function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
+  const { t } = useTranslation()
+  const report = useCallback(
+    (error: unknown) => toast.error(errorText(t, toAgentError(error))),
+    [t],
+  )
+  const refresh = useCallback(() => {
+    call('workspace.refresh', { workspace_id: w.id, op_id: crypto.randomUUID() }).catch(report)
+  }, [w.id, report])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5') return
+      e.preventDefault()
+      refresh()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [refresh])
+
+  return (
+    <header className="flex items-center gap-3 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-semibold">
+          {w.name} ▸ {w.repo}
+        </div>
+        <div className="truncate text-xs text-zinc-500">{w.root_path}</div>
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        title={t('workspace.openFolder')}
+        onClick={() => SystemService.OpenInExplorer(w.root_path).catch(report)}
+      >
+        <FolderOpen />
+      </Button>
+      <span className="text-zinc-500">
+        {t('workspace.branch')}: <b>{w.branch}</b>
+      </span>
+      <Button variant="outline" size="sm" onClick={refresh}>
+        <RefreshCw className={cn(w.scan_state === 'scanning' && 'animate-spin')} />
+        {t('workspace.refresh')}
+      </Button>
+    </header>
+  )
+}
+
+export function Workspace({ id, tab }: { id?: string; tab: Tab }) {
+  const { t } = useTranslation()
+  const go = useRouter((s) => s.go)
+  const list = useWorkspaces().data?.workspaces ?? []
+  const workspace = list.find((w) => w.id === id) ?? list[0]
+
+  if (!workspace) return <p className="p-6 text-zinc-500">{t('workspace.select')}</p>
+  const counts: Partial<Record<Tab, number>> = {
+    changes: workspace.change_count,
+    incoming: workspace.incoming_count,
+  }
+  return (
+    <div className="flex h-full flex-col">
+      <Header workspace={workspace} />
+      {workspace.connection === 'offline' && (
+        <p className="bg-amber-100 px-4 py-2 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          {t('workspace.offline')}
+        </p>
+      )}
+      <div role="tablist" className="flex gap-1 border-b border-zinc-200 px-2 dark:border-zinc-800">
+        {tabs.map((name) => (
+          <button
+            key={name}
+            role="tab"
+            aria-selected={name === tab}
+            className={cn(
+              'border-b-2 border-transparent px-3 py-2',
+              name === tab && 'border-sky-600 font-medium',
+            )}
+            onClick={() => go({ page: 'workspace', id: workspace.id, tab: name })}
+          >
+            {t(`tabs.${name}`)}
+            {counts[name] ? ` (${counts[name]})` : ''}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
+        <Stub />
+      </div>
+    </div>
+  )
+}

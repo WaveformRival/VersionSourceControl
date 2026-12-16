@@ -1,6 +1,12 @@
 # Single entry point for building and testing AVCS (see docs/plan/01-architecture.md §7).
 version: '3'
 
+includes:
+  desktop:frontend:
+    taskfile: ./desktop/Taskfile.yml
+    dir: ./desktop
+    internal: true
+
 env:
   CGO_ENABLED: '0'
 
@@ -23,6 +29,7 @@ tasks:
     desc: Lint Go (golangci-lint) and the frontend (eslint, tsc; when it exists)
     cmds:
       - golangci-lint run ./...
+      - cmd: cd desktop && golangci-lint run ./...
       - cmd: cd desktop/frontend && npx --no-install eslint src && npx --no-install tsc --noEmit
         if: '[ -f desktop/frontend/package.json ]'
 
@@ -30,6 +37,7 @@ tasks:
     desc: Run unit tests
     cmds:
       - go test ./...
+      - cd desktop && go test ./...
 
   test:integration:
     desc: Run integration tests (Windows only)
@@ -73,17 +81,17 @@ tasks:
   desktop:dev:
     desc: Run the desktop app in dev mode (wails3 dev)
     cmds:
-      - echo "not implemented yet"; exit 1
+      - cd desktop && wails3 dev -config ./build/config.yml
 
   desktop:build:
-    desc: Build the desktop app (wails3 build)
+    desc: Build the desktop app into desktop/bin (wails3 build)
     cmds:
-      - echo "not implemented yet"; exit 1
+      - cd desktop && wails3 build VER={{.VER}}
 
   desktop:test:
-    desc: Run desktop frontend tests (vitest run)
+    desc: Type check and tests of the desktop frontend (tsc, vitest run)
     cmds:
-      - echo "not implemented yet"; exit 1
+      - task: desktop:frontend:test
 
   plugin:build:
     desc: Build the UE plugin, e.g. task plugin:build UE=5.8

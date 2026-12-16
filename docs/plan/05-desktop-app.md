@@ -2,7 +2,7 @@
 
 ## 1. Технологии и устройство
 
-- **Wails v3** (точная версия 3.0.x записывается в `desktop/go.mod` и `DECISIONS.md`). Проект создаётся командой `wails3 init -n avcs-desktop -t react-ts` в каталоге `desktop/`, после чего шаблон приводится к структуре ниже.
+- **Wails v3** (точная версия 3.0.x записывается в `desktop/go.mod` и `DECISIONS.md`). Проект создаётся командой `wails3 init -n avcs-desktop -t react` (так называется шаблон React + TypeScript в 3.1.0) в каталоге `desktop/`, после чего шаблон приводится к структуре ниже.
 - API Wails v3 (регистрация сервисов, события, трей, диалоги, single instance, уведомления) **сверяется с документацией v3.wails.io и исходниками пинованной версии**. Нельзя использовать примеры из Wails v2: это другой API (`wails.Run`, `runtime.EventsEmit`).
 - Фронтенд — по `01-architecture.md` §4.3.
 - Окно: 1280×800, минимум 1024×640. Одиночный экземпляр: повторный запуск активирует существующее окно.
@@ -26,11 +26,12 @@ desktop/
 
 ### 1.1. Go-сервисы
 **AgentService**
+- `Connect()` — поднять агент (`Ensure`) и проверить `agent.hello`; фронтенд вызывает при открытии окна и по кнопке «Повторить».
 - `Call(method string, paramsJSON string) (string, error)` — отправить запрос агенту через `pkg/agentclient` и вернуть JSON результата. Ошибка агента передаётся во фронтенд строкой JSON `{"code","message","details"}`. Кадры прогресса для этого вызова игнорируются, потому что прогресс приходит через подписку.
 - При старте: `agentclient.Ensure(ctx)`. Если в `%LOCALAPPDATA%\AVCS\agent-endpoint.json` нет живого pipe, запустить `<InstallDir>\avcs-agent.exe` (без окна, отсоединённо) и ждать pipe до 10 секунд. Не дождались — экран ошибки «Не удалось запустить агент AVCS» с кнопками «Повторить» и «Открыть журнал».
 - Мост событий: отдельная горутина держит соединение `events.subscribe` и пересылает каждое событие во фронтенд как Wails-событие `agent:event` с телом `{event, data}`. При разрыве она переподключается раз в секунду и отправляет `agent:reconnected`.
 
-**SystemService**: `OpenInExplorer(path)` (`explorer.exe /select,"<path>"`), `OpenFile(path)` (ShellExecute `open`), `PickFolder(title)`, `PickSaveFile(defaultName)`, `AppInfo()` → `{desktop_version, agent_version}`.
+**SystemService**: `OpenInExplorer(path)` (`explorer.exe /select,"<path>"`), `OpenFile(path)` (ShellExecute `open`), `PickFolder(title)`, `PickSaveFile(defaultName)`, `OpenLog()` (журнал агента для экрана ошибки запуска), `AppInfo()` → `{desktop_version, agent_version}`.
 
 **UEPluginService**: §11.
 

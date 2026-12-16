@@ -1,0 +1,8 @@
+.task
+.wails
+bin
+*.syso
+frontend/node_modules
+# The empty file keeps the embed of main.go valid before the first build.
+frontend/dist/*
+!frontend/dist/.gitkeep

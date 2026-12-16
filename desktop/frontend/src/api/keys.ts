@@ -1,0 +1,15 @@
+/** The query keys of 05 §1.2. */
+export const keys = {
+  servers: ['servers'] as const,
+  workspaces: ['workspaces'] as const,
+  wsInfo: (id: string) => ['wsInfo', id] as const,
+  changes: (id: string) => ['changes', id] as const,
+  incoming: (id: string) => ['incoming', id] as const,
+  status: (id: string, dir?: string) =>
+    dir === undefined ? (['status', id] as const) : (['status', id, dir] as const),
+  locks: (id: string) => ['locks', id] as const,
+  history: (id: string, path?: string) =>
+    path === undefined ? (['history', id] as const) : (['history', id, path] as const),
+  commit: (id: string, commitId: number) => ['commit', id, commitId] as const,
+  branches: (id: string) => ['branches', id] as const,
+}

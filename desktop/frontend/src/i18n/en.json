@@ -1,0 +1,114 @@
+{
+  "start": {
+    "connecting": "Starting the AVCS agent…",
+    "failed": "Cannot start the AVCS agent",
+    "retry": "Retry",
+    "log": "Open the log"
+  },
+  "common": {
+    "loading": "Loading…",
+    "cancel": "Cancel",
+    "later": "This section comes in a later version"
+  },
+  "sidebar": {
+    "workspaces": "Working copies",
+    "empty": "No working copies yet",
+    "add": "Add",
+    "settings": "Settings",
+    "admin": "Admin",
+    "unreal": "Unreal",
+    "incoming": "Incoming",
+    "changes": "Changes",
+    "conflicts": "Conflicts",
+    "locks": "My locks"
+  },
+  "connection": {
+    "online": "Connected",
+    "offline": "Offline",
+    "auth_required": "Login required",
+    "cert_untrusted": "Untrusted certificate",
+    "cert_changed": "Certificate changed",
+    "no_access": "No access to the repository"
+  },
+  "workspace": {
+    "branch": "Branch",
+    "refresh": "Refresh",
+    "openFolder": "Show in Explorer",
+    "select": "Select a working copy",
+    "offline": "No connection to the server. Local changes are tracked, sending and receiving are not available"
+  },
+  "tabs": {
+    "changes": "Changes",
+    "incoming": "Incoming",
+    "history": "History",
+    "files": "Files",
+    "locks": "Locks"
+  },
+  "ops": {
+    "title": "Operations",
+    "stage": {
+      "register": "Registering",
+      "snapshot": "File list",
+      "scan": "Scanning",
+      "hash": "Checking files",
+      "upload": "Uploading",
+      "commit": "Committing",
+      "download": "Downloading",
+      "apply": "Applying",
+      "delete": "Deleting"
+    },
+    "files_one": "{{done}} of {{count}} file",
+    "files_other": "{{done}} of {{count}} files"
+  },
+  "pages": {
+    "onboarding": "Add a working copy",
+    "settings": "Settings",
+    "admin": "Administration",
+    "unreal": "Unreal Engine"
+  },
+  "errors": {
+    "VALIDATION_FAILED": "Check the entered data",
+    "INVALID_PATH": "Invalid path",
+    "HASH_MISMATCH": "The data was damaged on the way. Try again",
+    "CHUNK_MISSING": "The server did not receive a part of a file. Try again",
+    "BLOB_MISSING": "The server did not receive a file. Try again",
+    "UNAUTHENTICATED": "Wrong login or password",
+    "TOKEN_EXPIRED": "The session has expired. Log in again",
+    "ACCOUNT_DISABLED": "The account is disabled",
+    "PASSWORD_CHANGE_REQUIRED": "You have to change the password",
+    "FORBIDDEN": "Not enough rights",
+    "BRANCH_PROTECTED": "The branch is protected",
+    "NOT_FOUND": "Not found",
+    "ALREADY_EXISTS": "Already exists",
+    "OUT_OF_DATE": "Files are out of date. Get the latest versions first",
+    "LOCKED_BY_OTHER": "The file is locked by another user",
+    "NOT_AT_HEAD": "Get the latest version of the file first",
+    "PATH_CASE_CONFLICT": "A path differs only in the case of letters",
+    "REPO_ARCHIVED": "The repository is archived",
+    "JOB_RUNNING": "This job is already running on the server",
+    "FILE_TOO_LARGE": "The file is larger than allowed",
+    "PAYLOAD_TOO_LARGE": "The request is too large",
+    "CLIENT_TOO_OLD": "The client is too old. Install a new version",
+    "RATE_LIMITED": "Too many attempts. Try again later",
+    "INTERNAL": "Internal error. See the log for details",
+    "UNAVAILABLE": "The server is temporarily unavailable",
+    "INVALID_PARAMS": "Invalid request parameters",
+    "UNKNOWN_METHOD": "The agent does not know this command. Update AVCS",
+    "NOT_ALLOWED_FOR_CLIENT": "This program may not do that",
+    "WORKSPACE_NOT_FOUND": "The working copy was not found",
+    "PATH_OUTSIDE_WORKSPACE": "The path is outside the working copy",
+    "WORKSPACE_BUSY": "Another operation is running in this working copy",
+    "SERVER_UNREACHABLE": "The server cannot be reached",
+    "AUTH_REQUIRED": "Log in to the server",
+    "CERT_UNTRUSTED": "The server certificate is not trusted",
+    "CERT_CHANGED": "The server certificate has changed",
+    "CONFLICTS_PRESENT": "Resolve the conflicts first",
+    "LOCAL_CHANGES_PRESENT": "Commit or revert your changes first",
+    "NOTHING_TO_COMMIT": "Nothing to commit",
+    "FILE_IN_USE": "The file is used by another program",
+    "FILE_CHANGED_DURING_UPLOAD": "The file changed while it was sent. Try again",
+    "CANCELLED": "The operation was cancelled",
+    "ROOT_NOT_EMPTY": "The folder is not empty",
+    "ROOT_OVERLAPS_WORKSPACE": "The folder overlaps another working copy"
+  }
+}

@@ -1,5 +1,5 @@
 # Build output
-dist/
+/dist/
 *.exe
 desktop/build/bin/
 
@@ -25,3 +25,4 @@ coverage.out
 
 # Local tool settings
 .claude/settings.local.json
+.task/

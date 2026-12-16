@@ -38,7 +38,7 @@
 | github.com/wailsapp/wails/v3 и CLI wails3 | v3.1.0 |
 | Node.js | 24.18.0 (LTS) |
 | React / Vite / Tailwind / TanStack Query / Zustand / i18next | react 19.3.1, vite 8.4.4 (окончательная версия — из шаблона Wails v3 `react-ts` в T4.1), tailwindcss и @tailwindcss/vite 4.3.5, @tanstack/react-query 5.108.7, @tanstack/react-virtual 3.15.0, zustand 5.1.0, i18next 27.2.13, react-i18next 18.0.3 |
-| Остальной фронтенд | typescript 7.0.2, lucide-react 1.92.0, date-fns 4.4.0, sonner 2.0.8, vitest 5.1.2, @testing-library/react 16.3.3, @monaco-editor/react 4.7.0 (фаза 6) |
+| Остальной фронтенд | typescript 6.0.3 (см. запись T4.1), lucide-react 1.92.0, date-fns 4.4.0, sonner 2.0.8, vitest 5.1.2, @testing-library/react 16.3.3, @monaco-editor/react 4.7.0 (фаза 6) |
 | Inno Setup | 6.7.3 (ставится в T7.1) |
 | Task (go-task) | 3.55.0 |
 | golangci-lint | 2.16.0 (v2) |
@@ -528,3 +528,14 @@
 - **Агент:** мелкие файлы группы читаются в 8 потоков; следующая группа читается, пока отправляется текущая. Группа — до 32 МиБ и 1000 файлов (было 64 МиБ и 500), в памяти не больше двух-трёх групп.
 - **Память агента:** `GOGC=50`, если переменная не задана.
 Затронутые файлы плана: нет. Форматы хранения, протокол и гарантии сохранности не менялись.
+
+## 2026-12-16 — T4.1: каркас Desktop
+- **TypeScript 6.0.3 вместо 7.0.2** (решение человека). `typescript-eslint` 8.76.0, нужный для `eslint` из `01` §7, поддерживает TypeScript только ниже 6.1. К 7.x вернуться, когда поддержка появится.
+- **Новые зависимости фронтенда** (точные версии в `package.json` и `package-lock.json`): `typescript-eslint` (решение человека), `eslint`, `@eslint/js`, `eslint-plugin-react-hooks`, `prettier` (названы в `01` §7), `class-variance-authority`, `clsx`, `tailwind-merge`, `radix-ui` (то, из чего состоят компоненты shadcn/ui). `@testing-library/react`, `@tanstack/react-virtual`, `date-fns` добавляются при первом использовании.
+- **Шаблон** — `react` (в Wails 3.1.0 нет `react-ts`). Файлы для macOS, Linux, iOS, Android и NSIS/MSIX из шаблона удалены: продукт только для Windows, установщик — Inno Setup.
+- **Роутер** — свой на Zustand (`router.tsx`): в одном окне без адресов и истории библиотека не нужна.
+- **Сервисы:** добавлены `AgentService.Connect` и `SystemService.OpenLog` (`05` §1.1). Мост событий не запускает агент сам — остановленный агент остаётся остановленным до действия пользователя.
+- **Лог Wails — не ниже Info:** на уровне Debug Wails пишет аргументы вызовов фронтенда, в том числе пароль из `auth.login`.
+- **`frontend/bindings`** (генерирует `wails3`) хранятся в git, чтобы `tsc` и тесты работали на свежей копии; `frontend/dist/.gitkeep` — чтобы собирался `embed`.
+- **«Админ» в боковой панели** пока виден только администраторам сервера; для maintainer нужны роли из `repos.list` (T4.10).
+Затронутые файлы плана: `05-desktop-app.md` §1, §1.1.

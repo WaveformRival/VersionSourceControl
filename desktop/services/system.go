@@ -1,0 +1,95 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+
+	"avcs/pkg/brand"
+)
+
+// AppInfo is the result of SystemService.AppInfo. AgentVersion is empty when
+// the agent does not answer.
+type AppInfo struct {
+	DesktopVersion string `json:"desktop_version"`
+	AgentVersion   string `json:"agent_version"`
+}
+
+// Dialogs shows the file dialogs of the application.
+type Dialogs interface {
+	// PickFolder returns "" when the user closes the dialog.
+	PickFolder(title string) (string, error)
+	PickSaveFile(defaultName string) (string, error)
+}
+
+// SystemService is what the frontend asks of Windows (05 §1.1).
+type SystemService struct {
+	dialogs Dialogs
+	agent   *AgentService
+	logDir  string
+	log     *slog.Logger
+}
+
+// NewSystemService returns the service. logDir holds the logs of the client.
+func NewSystemService(dialogs Dialogs, agent *AgentService, logDir string, log *slog.Logger) *SystemService {
+	return &SystemService{dialogs: dialogs, agent: agent, logDir: logDir, log: log}
+}
+
+var errNotAbsolute = errors.New("нужен полный путь к файлу")
+
+// OpenInExplorer shows the file in Explorer.
+func (s *SystemService) OpenInExplorer(path string) error {
+	if !filepath.IsAbs(path) {
+		return errNotAbsolute
+	}
+	if err := selectInExplorer(filepath.Clean(path)); err != nil {
+		return fmt.Errorf("не удалось открыть проводник: %w", err)
+	}
+	return nil
+}
+
+// OpenFile opens the file with the program of its type.
+func (s *SystemService) OpenFile(path string) error {
+	if !filepath.IsAbs(path) {
+		return errNotAbsolute
+	}
+	if err := shellOpen(filepath.Clean(path)); err != nil {
+		return fmt.Errorf("не удалось открыть файл: %w", err)
+	}
+	return nil
+}
+
+// OpenLog opens the log of the agent, or the folder of the logs while there is none.
+func (s *SystemService) OpenLog() error {
+	if err := shellOpen(filepath.Join(s.logDir, "agent.log")); err == nil {
+		return nil
+	}
+	if err := shellOpen(s.logDir); err != nil {
+		return fmt.Errorf("не удалось открыть журнал: %w", err)
+	}
+	return nil
+}
+
+// PickFolder asks for a folder.
+func (s *SystemService) PickFolder(title string) (string, error) {
+	return s.dialogs.PickFolder(title)
+}
+
+// PickSaveFile asks where to save a file.
+func (s *SystemService) PickSaveFile(defaultName string) (string, error) {
+	return s.dialogs.PickSaveFile(defaultName)
+}
+
+// AppInfo returns the versions of the desktop application and of the agent.
+func (s *SystemService) AppInfo(ctx context.Context) AppInfo {
+	info := AppInfo{DesktopVersion: brand.Version}
+	version, err := s.agent.agentVersion(ctx)
+	if err != nil {
+		s.log.Warn("cannot ask the version of the agent", "error", err)
+		return info
+	}
+	info.AgentVersion = version
+	return info
+}

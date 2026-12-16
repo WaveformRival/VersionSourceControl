@@ -1,0 +1,38 @@
+# Tasks of the desktop application; the root Taskfile.yml delegates here.
+# wails3 (the version of go.mod) must be in PATH.
+version: '3'
+
+vars:
+  APP_NAME: "avcs-desktop"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  VER: '{{.VER | default "0.0.0-dev"}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: windows:build
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: windows:run
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  test:
+    summary: Type check (the contract with the agent too) and tests of the frontend
+    dir: frontend
+    deps:
+      - task: common:install:frontend:deps
+    cmds:
+      - npm run test

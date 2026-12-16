@@ -1,0 +1,89 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { Events } from '@wailsio/runtime'
+import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast, Toaster } from 'sonner'
+
+import { AgentService, SystemService } from '../bindings/avcs/desktop/services'
+import { createEventHandler } from './api/events'
+import { OperationsPanel } from './components/OperationsPanel'
+import { Sidebar } from './components/Sidebar'
+import { Button } from './components/ui/button'
+import { Stub } from './pages/Stub'
+import { Workspace } from './pages/Workspace'
+import { useRouter } from './router'
+import { useOps } from './store/ops'
+
+function useAgentEvents() {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    const handler = createEventHandler({
+      queryClient,
+      ops: useOps.getState(),
+      notify: (n) => toast(n.title, { description: n.text }),
+    })
+    const offEvent = Events.On('agent:event', (e) => handler.event(e.data.event, e.data.data))
+    const offReconnected = Events.On('agent:reconnected', () => handler.reconnected())
+    return () => {
+      offEvent()
+      offReconnected()
+    }
+  }, [queryClient])
+}
+
+function Page() {
+  const { t } = useTranslation()
+  const route = useRouter((s) => s.route)
+  if (route.page === 'workspace') return <Workspace id={route.id} tab={route.tab} />
+  return <Stub title={t(`pages.${route.page}`)} />
+}
+
+function Shell() {
+  useAgentEvents()
+  return (
+    <div className="flex h-full">
+      <Sidebar />
+      <main className="min-w-0 flex-1">
+        <Page />
+      </main>
+      <OperationsPanel />
+      <Toaster richColors theme="system" position="top-right" />
+    </div>
+  )
+}
+
+/** The window: the screen of the start of the agent, then the application. */
+export function App() {
+  const { t } = useTranslation()
+  const [state, setState] = useState<'connecting' | 'ready' | 'failed'>('connecting')
+
+  const connect = useCallback(() => {
+    AgentService.Connect().then(
+      () => setState('ready'),
+      () => setState('failed'),
+    )
+  }, [])
+  useEffect(connect, [connect])
+
+  if (state === 'ready') return <Shell />
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4">
+      <p>{t(state === 'failed' ? 'start.failed' : 'start.connecting')}</p>
+      {state === 'failed' && (
+        <div className="flex gap-2">
+          <Button
+            onClick={() => {
+              setState('connecting')
+              connect()
+            }}
+          >
+            {t('start.retry')}
+          </Button>
+          <Button variant="outline" onClick={() => void SystemService.OpenLog()}>
+            {t('start.log')}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -36,7 +36,8 @@ function useAgentEvents() {
 function Page() {
   const { t } = useTranslation()
   const route = useRouter((s) => s.route)
-  if (route.page === 'workspace') return <Workspace id={route.id} tab={route.tab} />
+  if (route.page === 'workspace')
+    return <Workspace id={route.id} tab={route.tab} path={route.path} />
   if (route.page === 'onboarding') return <AddWorkspace />
   return <Stub title={t(`pages.${route.page}`)} />
 }

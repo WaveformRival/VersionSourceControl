@@ -282,5 +282,26 @@
     "empty": "You have all the changes",
     "conflict": "will conflict",
     "commit": "#{{id}}"
+  },
+  "history": {
+    "actions": "Actions",
+    "open": "Open this version",
+    "save": "Save this version as…",
+    "restore": "Return the file to this version",
+    "fileHistory": "File history",
+    "movedFrom": "moved from {{path}}",
+    "parents": "parent: {{list}}",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "have": "you have this version",
+    "ofFile": "History of {{path}}",
+    "all": "All commits",
+    "empty": "No commits yet",
+    "saved": "The version is saved: {{path}}",
+    "restored": "The file is back at version #{{id}}. Send it with an ordinary commit",
+    "restoreTitle": "Return the file to version #{{id}}?",
+    "restoreText": "The content of the file will be replaced by the old version",
+    "restoreLoses": "You have changes of this file that are not sent. They will be lost for good",
+    "restoreConfirm": "Return"
   }
 }

@@ -67,11 +67,23 @@ export const useHistory = (id: string, path?: string) =>
     getNextPageParam: (last) => last.next_before ?? undefined,
   })
 
+const changesPage = 1000
+
 export const useCommit = (id: string, commitId: number) =>
-  useQuery({
+  useInfiniteQuery({
     queryKey: keys.commit(id, commitId),
-    queryFn: () =>
-      call<HistoryCommitResult>('history.commit', { workspace_id: id, commit_id: commitId }),
+    queryFn: ({ pageParam }) =>
+      call<HistoryCommitResult>('history.commit', {
+        workspace_id: id,
+        commit_id: commitId,
+        offset: pageParam,
+        limit: changesPage,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.changes.length, 0)
+      return loaded < last.total && last.changes.length > 0 ? loaded : undefined
+    },
   })
 
 export const useBranches = (id: string) =>

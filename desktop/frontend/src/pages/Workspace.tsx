@@ -16,6 +16,7 @@ import { cn } from '../lib/utils'
 import { tabs, useRouter, type Tab } from '../router'
 import { emptyDraft, useChangesStore } from '../store/changes'
 import { Changes } from './Changes'
+import { History } from './History'
 import { Incoming } from './Incoming'
 import { Stub } from './Stub'
 
@@ -88,7 +89,7 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
   )
 }
 
-export function Workspace({ id, tab }: { id?: string; tab: Tab }) {
+export function Workspace({ id, tab, path }: { id?: string; tab: Tab; path?: string }) {
   const { t } = useTranslation()
   const go = useRouter((s) => s.go)
   const list = useWorkspaces().data?.workspaces ?? []
@@ -129,7 +130,10 @@ export function Workspace({ id, tab }: { id?: string; tab: Tab }) {
       <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
         {tab === 'changes' && <Changes key={workspace.id} workspace={workspace} />}
         {tab === 'incoming' && <Incoming key={workspace.id} workspace={workspace} />}
-        {tab !== 'changes' && tab !== 'incoming' && <Stub />}
+        {tab === 'history' && (
+          <History key={`${workspace.id}:${path}`} workspace={workspace} path={path} />
+        )}
+        {(tab === 'files' || tab === 'locks') && <Stub />}
       </div>
       {failure && (
         <FailureDialog

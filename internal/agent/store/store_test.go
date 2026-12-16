@@ -9,6 +9,7 @@ import (
 
 	"avcs/internal/agent/store"
 	"avcs/internal/clock"
+	"avcs/pkg/api"
 	"avcs/pkg/rpcproto"
 )
 
@@ -116,4 +117,66 @@ func TestUnreadableValueKeepsTheDefault(t *testing.T) {
 	got, err := s.Settings(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, 8, got.TransferParallel)
+}
+
+func TestServers(t *testing.T) {
+	ctx := t.Context()
+	clk := clock.NewFake(time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC))
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"), clk)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	_, err = s.Server(ctx, "https://a:7443")
+	require.ErrorIs(t, err, store.ErrServerNotFound)
+	require.ErrorIs(t, s.SetCertPin(ctx, "https://a:7443", "x"), store.ErrServerNotFound)
+
+	require.NoError(t, s.EnsureServer(ctx, "https://a:7443"))
+	clk.Advance(time.Minute)
+	require.NoError(t, s.EnsureServer(ctx, "https://b:7443"))
+	require.NoError(t, s.EnsureServer(ctx, "https://a:7443"), "adding again changes nothing")
+
+	require.NoError(t, s.SetServerInfo(ctx, "https://a:7443", api.ServerInfo{ServerID: "id-1", ServerName: "Студия"}))
+	require.NoError(t, s.SetCertPin(ctx, "https://a:7443", "abcd"))
+	require.NoError(t, s.SetLastEventID(ctx, "https://a:7443", 42))
+	user := &api.User{ID: 3, Login: "ivan", DisplayName: "Иван"}
+	require.NoError(t, s.SetServerUser(ctx, "https://a:7443", "ivan", user))
+
+	got, err := s.Server(ctx, "https://a:7443")
+	require.NoError(t, err)
+	require.Equal(t, "id-1", got.ServerID)
+	require.Equal(t, "Студия", got.Name)
+	require.Equal(t, "abcd", got.CertPin)
+	require.EqualValues(t, 42, got.LastEventID)
+	require.Equal(t, "ivan", got.Login)
+	require.Equal(t, user, got.User)
+	require.Equal(t, time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), got.AddedAt)
+
+	all, err := s.Servers(ctx)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	require.Equal(t, "https://a:7443", all[0].URL)
+	require.Nil(t, all[1].User)
+
+	require.NoError(t, s.SetServerUser(ctx, "https://a:7443", "", nil))
+	got, err = s.Server(ctx, "https://a:7443")
+	require.NoError(t, err)
+	require.Nil(t, got.User)
+	require.Empty(t, got.Login)
+}
+
+func TestRemoveServerKeepsServersWithWorkspaces(t *testing.T) {
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"), clock.NewFake(time.Now()))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	require.NoError(t, s.EnsureServer(ctx, "https://a:7443"))
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO workspaces(id, root_path, server_url, repo, name, created_at) VALUES('w1', 'D:\x', 'https://a:7443', 'r', 'n', 't')`)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, s.RemoveServer(ctx, "https://a:7443"), store.ErrServerHasWorkspaces)
+	_, err = s.DB().ExecContext(ctx, `DELETE FROM workspaces`)
+	require.NoError(t, err)
+	require.NoError(t, s.RemoveServer(ctx, "https://a:7443"))
+	_, err = s.Server(ctx, "https://a:7443")
+	require.ErrorIs(t, err, store.ErrServerNotFound)
 }

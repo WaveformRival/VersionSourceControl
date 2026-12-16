@@ -27,7 +27,8 @@ const pragmas = "_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=f
 // Store is the open agent.db. One connection serves it: the agent writes
 // rarely, and one connection keeps the transactions simple.
 type Store struct {
-	db *sql.DB
+	db  *sql.DB
+	clk clock.Clock
 }
 
 // Open opens (and creates) the database file and applies the migrations.
@@ -46,7 +47,7 @@ func Open(ctx context.Context, path string, clk clock.Clock) (*Store, error) {
 		_ = conn.Close() // the first error is reported
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
-	return &Store{db: conn}, nil
+	return &Store{db: conn, clk: clk}, nil
 }
 
 // Close closes the database.

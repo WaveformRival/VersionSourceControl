@@ -19,8 +19,10 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"avcs/internal/agent/config"
+	"avcs/internal/agent/creds"
 	"avcs/internal/agent/ops"
 	"avcs/internal/agent/rpc"
+	"avcs/internal/agent/servers"
 	"avcs/internal/agent/store"
 	"avcs/internal/clock"
 	"avcs/pkg/rpcproto"
@@ -56,6 +58,10 @@ type Options struct {
 	Clock    clock.Clock
 	Version  string
 	Platform Platform
+	// Creds keeps the tokens; by default Credential Manager (memory with AVCS_CREDS=memory).
+	Creds creds.Store
+	// Servers shortens the pauses of the server connections in tests.
+	Servers servers.Tuning
 	// Extra registers more methods on the server; the later tasks of the plan do it.
 	Extra func(s *rpc.Server)
 	// Ready is called with the endpoint once the pipe is open and the file is written.
@@ -115,6 +121,24 @@ func Run(ctx context.Context, o Options) (err error) {
 		Logger: log, Version: o.Version, PID: os.Getpid(), Ops: reg, Hub: hub, Settings: st,
 		Shutdown: stop,
 	})
+	if o.Creds == nil {
+		o.Creds = creds.New(cfg.MemoryCreds)
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		log.Warn("read the host name", "error", err) // the device name of the login is less helpful
+		host = "windows"
+	}
+	manager := servers.New(servers.Options{
+		Store: st, Creds: o.Creds, Events: hub, Logger: log, Version: o.Version,
+		DeviceName: host + " / avcs-agent", Tuning: o.Servers,
+	})
+	manager.Register(srv)
+	if err := manager.Start(runCtx); err != nil {
+		log.Error("connect to the servers", "error", err)
+		return err
+	}
+	defer manager.Stop() // before agent.db closes
 	if o.Extra != nil {
 		o.Extra(srv)
 	}

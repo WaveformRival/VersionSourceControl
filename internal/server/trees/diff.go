@@ -190,3 +190,28 @@ func (s *Store) DiffUnder(ctx context.Context, q Querier, repoID int64, a, b has
 	}
 	return s.diff(ctx, q, repoID, ha, hb, canon, emit)
 }
+
+// Lookup finds the file at path (case-insensitive) in the tree with the root
+// and returns its entry, or nil when there is no file there. The entry's Name
+// is the last segment as the tree spells it.
+func (s *Store) Lookup(ctx context.Context, q Querier, repoID int64, root hash.Hash, path string) (*Entry, error) {
+	dir, name := "", path
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		dir, name = path[:i], path[i+1:]
+	}
+	h, _, found, err := s.Resolve(ctx, q, repoID, root, dir)
+	if err != nil || !found {
+		return nil, err
+	}
+	entries, err := s.Load(ctx, q, repoID, h)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		if strings.EqualFold(entries[i].Name, name) && entries[i].Type == TypeFile {
+			e := entries[i]
+			return &e, nil
+		}
+	}
+	return nil, nil
+}

@@ -18,6 +18,8 @@ import (
 	"avcs/internal/clock"
 	"avcs/internal/server/authz"
 	"avcs/internal/server/db"
+	"avcs/internal/server/events"
+	"avcs/internal/server/locks"
 	"avcs/internal/server/trees"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
@@ -138,10 +140,13 @@ func (s *Service) Create(ctx context.Context, acc *authz.Access, authorID int64,
 		return nil, false, err
 	}
 
-	var newID int64
+	var (
+		newID    int64
+		released []string
+	)
 	err = s.db.WriteTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		newID, err = s.create(ctx, tx, acc, authorID, p)
+		newID, released, err = s.create(ctx, tx, acc, authorID, p)
 		return err
 	})
 	if err != nil {
@@ -151,7 +156,7 @@ func (s *Service) Create(ctx context.Context, acc *authz.Access, authorID int64,
 	if err != nil {
 		return nil, false, err
 	}
-	return &api.CreateCommitResponse{Commit: *c, ReleasedLocks: api.List[string]{}}, true, nil
+	return &api.CreateCommitResponse{Commit: *c, ReleasedLocks: released}, true, nil
 }
 
 func (s *Service) byRequest(ctx context.Context, repoID int64, requestID string) (int64, bool, error) {
@@ -166,7 +171,7 @@ func (s *Service) byRequest(ctx context.Context, repoID int64, requestID string)
 	return id, true, nil
 }
 
-func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, authorID int64, p *parsed) (int64, error) {
+func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, authorID int64, p *parsed) (int64, []string, error) {
 	// 3. The new blobs exist and have the announced sizes.
 	var missing []hash.Hash
 	for h, size := range p.blobs {
@@ -176,14 +181,14 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, aut
 		case errors.Is(err, sql.ErrNoRows):
 			missing = append(missing, h)
 		case err != nil:
-			return 0, fmt.Errorf("look up blob %s: %w", h, err)
+			return 0, nil, fmt.Errorf("look up blob %s: %w", h, err)
 		case have != size:
-			return 0, apierr.NewValidationFailed("changes", fmt.Sprintf("размер blob %s: в запросе %d, на сервере %d", h, size, have))
+			return 0, nil, apierr.NewValidationFailed("changes", fmt.Sprintf("размер blob %s: в запросе %d, на сервере %d", h, size, have))
 		}
 	}
 	if len(missing) > 0 {
 		sortHashes(missing)
-		return 0, apierr.NewBlobMissing(missing)
+		return 0, nil, apierr.NewBlobMissing(missing)
 	}
 
 	// 4. The branch and its protection.
@@ -193,43 +198,54 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, aut
 	}
 	var (
 		branchID, head int64
+		branchName     string
 		protected      int
 		root           []byte
 		nextID         int64
 	)
 	err := tx.QueryRowContext(ctx,
-		`SELECT b.id, b.head_commit_id, b.protected, c.root_tree
+		`SELECT b.id, b.name, b.head_commit_id, b.protected, c.root_tree
 		   FROM branches b JOIN commits c ON c.repo_id = b.repo_id AND c.id = b.head_commit_id
 		  WHERE b.repo_id = ? AND b.name_key = ? AND b.deleted_at IS NULL`, acc.RepoID, authz.Key(branch)).
-		Scan(&branchID, &head, &protected, &root)
+		Scan(&branchID, &branchName, &head, &protected, &root)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, apierr.NewNotFound("branch")
+		return 0, nil, apierr.NewNotFound("branch")
 	}
 	if err != nil {
-		return 0, fmt.Errorf("read branch %q: %w", branch, err)
+		return 0, nil, fmt.Errorf("read branch %q: %w", branch, err)
 	}
 	if protected == 1 && !authz.Allows(acc.Role, api.RoleMaintainer) {
-		return 0, apierr.NewBranchProtected()
+		return 0, nil, apierr.NewBranchProtected()
+	}
+	// 5. Files locked by another user cannot be committed.
+	keys := make(map[string]struct{}, len(p.changes))
+	for _, c := range p.req.Changes {
+		keys[locks.Key(c.Path)] = struct{}{}
+	}
+	if others, err := locks.LockedByOthers(ctx, tx, acc.RepoID, authorID, keys); err != nil {
+		return 0, nil, err
+	} else if len(others) > 0 {
+		return 0, nil, apierr.NewLockedByOther(others)
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT next_commit_id FROM repos WHERE id = ?`, acc.RepoID).Scan(&nextID); err != nil {
-		return 0, fmt.Errorf("read next_commit_id: %w", err)
+		return 0, nil, fmt.Errorf("read next_commit_id: %w", err)
 	}
 
 	// 5. (Locks of other users: T2.7.)
 	// 6. The tree.
 	rootHash, err := toHash(root)
 	if err != nil {
-		return 0, fmt.Errorf("root tree of commit %d: %w", head, err)
+		return 0, nil, fmt.Errorf("root tree of commit %d: %w", head, err)
 	}
 	res, err := s.trees.Apply(ctx, tx, acc.RepoID, rootHash, nextID, p.changes)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if len(res.Conflicts) > 0 {
 		if err := s.fillAuthors(ctx, tx, acc.RepoID, res.Conflicts); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		return 0, apierr.NewOutOfDate(res.Conflicts)
+		return 0, nil, apierr.NewOutOfDate(res.Conflicts)
 	}
 
 	// 7. The rows.
@@ -242,19 +258,19 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, aut
 		`INSERT INTO commits (repo_id, id, branch_id, first_parent_id, second_parent_id, root_tree, author_id, message, workspace_id, request_id, change_count, created_at)
 		 VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
 		acc.RepoID, nextID, branchID, head, res.Root[:], authorID, p.message, ws, p.req.RequestID, len(p.changes), now); err != nil {
-		return 0, fmt.Errorf("insert commit %d: %w", nextID, err)
+		return 0, nil, fmt.Errorf("insert commit %d: %w", nextID, err)
 	}
 	if ws != nil {
 		// 03 §8: a commit counts as a sign of life of the workspace (if it is registered).
 		if _, err := tx.ExecContext(ctx, `UPDATE workspaces SET last_seen_at = ? WHERE id = ? AND repo_id = ? AND user_id = ? AND deleted_at IS NULL`,
 			now, p.req.WorkspaceID, acc.RepoID, authorID); err != nil {
-			return 0, fmt.Errorf("touch the workspace: %w", err)
+			return 0, nil, fmt.Errorf("touch the workspace: %w", err)
 		}
 	}
 	stmt, err := tx.PrepareContext(ctx,
 		`INSERT INTO commit_changes (repo_id, commit_id, path_key, path, action, old_blob, new_blob, size, moved_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
-		return 0, fmt.Errorf("prepare the changes: %w", err)
+		return 0, nil, fmt.Errorf("prepare the changes: %w", err)
 	}
 	defer stmt.Close() //nolint:errcheck // closed with the transaction as well
 	for i, c := range p.req.Changes {
@@ -269,22 +285,52 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, acc *authz.Access, aut
 			moved = *c.MovedFrom
 		}
 		if _, err := stmt.ExecContext(ctx, acc.RepoID, nextID, strings.ToLower(c.Path), c.Path, string(c.Action), oldBlob, newBlob, c.Size, moved); err != nil {
-			return 0, fmt.Errorf("insert change %d of commit %d: %w", i, nextID, err)
+			return 0, nil, fmt.Errorf("insert change %d of commit %d: %w", i, nextID, err)
 		}
 	}
 	for h := range p.blobs {
 		if _, err := tx.ExecContext(ctx, `UPDATE blobs SET committed = 1 WHERE repo_id = ? AND hash = ?`, acc.RepoID, h[:]); err != nil {
-			return 0, fmt.Errorf("mark blob %s as committed: %w", h, err)
+			return 0, nil, fmt.Errorf("mark blob %s as committed: %w", h, err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE branches SET head_commit_id = ? WHERE id = ?`, nextID, branchID); err != nil {
-		return 0, fmt.Errorf("move the head of branch %d: %w", branchID, err)
+		return 0, nil, fmt.Errorf("move the head of branch %d: %w", branchID, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE repos SET next_commit_id = ? WHERE id = ?`, nextID+1, acc.RepoID); err != nil {
-		return 0, fmt.Errorf("update next_commit_id: %w", err)
+		return 0, nil, fmt.Errorf("update next_commit_id: %w", err)
 	}
-	// 8–9. (Release of locks and events: T2.7, T2.8.)
-	return nextID, nil
+	// 8. The author's locks on the committed paths go, except keep_locks.
+	released := []string{}
+	if p.req.ReleaseLocks {
+		rel := make(map[string]struct{}, len(keys))
+		for k := range keys {
+			rel[k] = struct{}{}
+		}
+		for _, k := range p.req.KeepLocks {
+			delete(rel, locks.Key(k))
+		}
+		var err error
+		if released, err = locks.ReleaseOwn(ctx, tx, acc.RepoID, authorID, rel); err != nil {
+			return 0, nil, err
+		}
+	}
+	// 9. Events (published by the hub after COMMIT: T2.8).
+	author, err := events.User(ctx, tx, authorID)
+	if err != nil {
+		return 0, nil, err
+	}
+	at := s.clk.Now()
+	if err := events.Insert(ctx, tx, at, acc.RepoID, api.EventCommitCreated, api.CommitCreatedData{
+		Branch: branchName, CommitID: nextID, Author: author, Message: p.message, ChangeCount: int64(len(p.changes)),
+	}); err != nil {
+		return 0, nil, err
+	}
+	if len(released) > 0 {
+		if err := events.Insert(ctx, tx, at, acc.RepoID, api.EventLocksReleased, api.LocksReleasedData{Owner: author, Paths: released}); err != nil {
+			return 0, nil, err
+		}
+	}
+	return nextID, released, nil
 }
 
 // fillAuthors sets head_author of the conflicts from the commit that made the

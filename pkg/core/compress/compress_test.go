@@ -283,3 +283,22 @@ func BenchmarkDecode(b *testing.B) {
 		}
 	}
 }
+
+func TestEncodeZstdAlwaysCompresses(t *testing.T) {
+	// Even two bytes are stored as a zstd frame, which Decode reads (02 §5.3).
+	for _, raw := range [][]byte{[]byte("[]"), textBytes(100), randomBytes(5000, 3), {}} {
+		stored, err := EncodeZstd(raw)
+		require.NoError(t, err)
+		got, err := Decode(stored, CodeZstd, len(raw))
+		require.NoError(t, err)
+		require.Equal(t, len(raw), len(got))
+		if len(raw) > 0 {
+			require.Equal(t, raw, got)
+		}
+	}
+	// A call must not change the input.
+	in := []byte("[]")
+	_, err := EncodeZstd(in)
+	require.NoError(t, err)
+	require.Equal(t, "[]", string(in))
+}

@@ -100,6 +100,18 @@ func Encode(raw []byte) (stored []byte, code int) {
 	return append([]byte(nil), out...), CodeZstd
 }
 
+// EncodeZstd always compresses raw with zstd, without the size and ratio
+// heuristic of Encode. Trees are stored this way (02 §5.3): their code is
+// always CodeZstd, even for the two bytes of the empty tree.
+func EncodeZstd(raw []byte) ([]byte, error) {
+	enc, ok := encoderPool.Get().(*zstd.Encoder)
+	if !ok {
+		return nil, errors.New("create zstd encoder")
+	}
+	defer encoderPool.Put(enc)
+	return enc.EncodeAll(raw, nil), nil
+}
+
 // Decode returns the uncompressed bytes of stored, which must decode to
 // exactly rawSize bytes. For CodeNone the result is stored itself, not a copy.
 //

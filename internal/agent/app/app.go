@@ -24,6 +24,7 @@ import (
 	"avcs/internal/agent/rpc"
 	"avcs/internal/agent/servers"
 	"avcs/internal/agent/store"
+	"avcs/internal/agent/workspace"
 	"avcs/internal/clock"
 	"avcs/pkg/rpcproto"
 )
@@ -139,6 +140,19 @@ func Run(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	defer manager.Stop() // before agent.db closes
+	workspaces := workspace.NewRegistry(workspace.RegistryOptions{
+		Store: st, Servers: manager, Options: workspace.Options{Clock: o.Clock, Logger: log},
+	})
+	if err := workspaces.Open(runCtx); err != nil {
+		log.Error("open the working copies", "error", err)
+		return err
+	}
+	defer func() { // writes what is pending, before agent.db closes
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), StopTimeout)
+		defer cancel()
+		workspaces.Close(cctx)
+	}()
+	workspaces.RegisterMethods(srv)
 	if o.Extra != nil {
 		o.Extra(srv)
 	}

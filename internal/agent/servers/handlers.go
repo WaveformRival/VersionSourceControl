@@ -67,7 +67,7 @@ func (m *Manager) authServers(ctx context.Context, _ rpcproto.Empty) (any, error
 	out := rpcproto.AuthServersResult{Servers: api.List[rpcproto.AuthServer]{}}
 	for _, s := range list {
 		out.Servers = append(out.Servers, rpcproto.AuthServer{
-			URL: s.URL, Name: s.Name, ServerID: s.ServerID, Login: s.Login, User: s.User, State: m.state(s.URL),
+			URL: s.URL, Name: s.Name, ServerID: s.ServerID, Login: s.Login, User: s.User, State: m.State(s.URL),
 		})
 	}
 	return out, nil

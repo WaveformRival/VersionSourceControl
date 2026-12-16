@@ -248,8 +248,8 @@ func (m *Manager) watch(ctx context.Context, url string, c *serverclient.Client,
 	}
 }
 
-// state is what auth.servers reports for a server.
-func (m *Manager) state(url string) rpcproto.Connection {
+// State is the state of the connection to a server, as auth.servers reports it.
+func (m *Manager) State(url string) rpcproto.Connection {
 	hasToken := m.token(url) != ""
 	m.mu.Lock()
 	e := m.entries[url]

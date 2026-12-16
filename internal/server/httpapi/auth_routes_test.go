@@ -20,6 +20,7 @@ import (
 	"avcs/internal/clock"
 	"avcs/internal/server/auth"
 	"avcs/internal/server/authz"
+	"avcs/internal/server/chunks"
 	"avcs/internal/server/config"
 	"avcs/internal/server/db"
 	"avcs/internal/server/httpapi"
@@ -42,6 +43,8 @@ type authEnv struct {
 	repos *repos.Service
 	// objects is the directory of the chunks of the repositories.
 	objects string
+	chunks  *chunks.Store
+	tmpDir  string
 }
 
 func newAuthEnv(t *testing.T) *authEnv {
@@ -64,6 +67,10 @@ func newAuthEnv(t *testing.T) *authEnv {
 	require.NoError(t, err)
 	t.Cleanup(rs.Wait)
 
+	tmpDir := filepath.Join(t.TempDir(), "tmp")
+	cs, err := chunks.New(chunks.Options{DB: d, Clock: clk, ObjectsDir: objects, TmpDir: tmpDir, Logger: logger})
+	require.NoError(t, err)
+
 	srv, err := httpapi.New(httpapi.Deps{
 		Logger: logger, Clock: clk, Config: cfg, ServerID: "id", Version: "1.0.0-test", Auth: httpapi.NewAuthenticator(a),
 	})
@@ -71,9 +78,10 @@ func newAuthEnv(t *testing.T) *authEnv {
 	require.NoError(t, srv.RegisterAuthRoutes(a, u))
 	require.NoError(t, srv.RegisterRepoRoutes(rs, authz.New(d)))
 	require.NoError(t, srv.RegisterAdminRoutes(d))
+	require.NoError(t, srv.RegisterChunkRoutes(cs, authz.New(d)))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects}
+	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, tmpDir: tmpDir}
 }
 
 func (e *authEnv) seed(t *testing.T, login, password string, admin, mustChange bool) *api.User {

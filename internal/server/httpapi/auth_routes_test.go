@@ -21,6 +21,7 @@ import (
 	"avcs/internal/server/auth"
 	"avcs/internal/server/authz"
 	"avcs/internal/server/blobs"
+	"avcs/internal/server/branches"
 	"avcs/internal/server/chunks"
 	"avcs/internal/server/commits"
 	"avcs/internal/server/config"
@@ -88,6 +89,7 @@ func newAuthEnv(t *testing.T) *authEnv {
 	require.NoError(t, srv.RegisterBlobRoutes(bs, authz.New(d)))
 	cm := commits.New(d, clk, trees.New(d, 0))
 	require.NoError(t, srv.RegisterCommitRoutes(cm, authz.New(d)))
+	require.NoError(t, srv.RegisterBranchRoutes(branches.New(d, clk), authz.New(d)))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, tmpDir: tmpDir}

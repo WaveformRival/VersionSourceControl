@@ -238,3 +238,27 @@ func (s *Service) Delete(ctx context.Context, acc *authz.Access, userID int64, i
 		return nil
 	})
 }
+
+// MaxTouch is the most workspaces that one events connection may name.
+const MaxTouch = 100
+
+// Touch sets last_seen_at of the live workspaces of the user among ids, in
+// every repository (a connection is per server, 03 §14).
+func (s *Service) Touch(ctx context.Context, userID int64, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > MaxTouch {
+		ids = ids[:MaxTouch]
+	}
+	now := db.FormatTime(s.clk.Now())
+	return s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		for _, id := range ids {
+			if _, err := tx.ExecContext(ctx, `UPDATE workspaces SET last_seen_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+				now, id, userID); err != nil {
+				return fmt.Errorf("touch the workspace %s: %w", id, err)
+			}
+		}
+		return nil
+	})
+}

@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Microsoft/go-winio v0.6.4
+	github.com/coder/websocket v1.8.16
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.21.0

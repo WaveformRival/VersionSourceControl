@@ -36,3 +36,16 @@ func User(ctx context.Context, tx *sql.Tx, id int64) (api.UserShort, error) {
 	}
 	return u, nil
 }
+
+// InsertServer stores an event that belongs to no repository.
+func InsertServer(ctx context.Context, tx *sql.Tx, now time.Time, typ string, data any) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("encode the data of event %s: %w", typ, err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO events (repo_id, type, data, created_at) VALUES (NULL, ?, ?, ?)`,
+		typ, string(raw), db.FormatTime(now)); err != nil {
+		return fmt.Errorf("insert event %s: %w", typ, err)
+	}
+	return nil
+}

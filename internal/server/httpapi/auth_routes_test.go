@@ -26,6 +26,7 @@ import (
 	"avcs/internal/server/commits"
 	"avcs/internal/server/config"
 	"avcs/internal/server/db"
+	"avcs/internal/server/events"
 	"avcs/internal/server/httpapi"
 	"avcs/internal/server/locks"
 	"avcs/internal/server/repos"
@@ -52,6 +53,8 @@ type authEnv struct {
 	chunks  *chunks.Store
 	blobs   *blobs.Service
 	commits *commits.Service
+	hub     *events.Hub
+	ws      *workspaces.Service
 	tmpDir  string
 }
 
@@ -94,10 +97,18 @@ func newAuthEnv(t *testing.T) *authEnv {
 	require.NoError(t, srv.RegisterCommitRoutes(cm, authz.New(d)))
 	require.NoError(t, srv.RegisterLockRoutes(locks.New(d, clk, treeStore), authz.New(d)))
 	require.NoError(t, srv.RegisterBranchRoutes(branches.New(d, clk), authz.New(d)))
-	require.NoError(t, srv.RegisterWorkspaceRoutes(workspaces.New(d, clk), authz.New(d)))
+	wsSvc := workspaces.New(d, clk)
+	require.NoError(t, srv.RegisterWorkspaceRoutes(wsSvc, authz.New(d)))
+	hub, err := events.NewHub(context.Background(), d, clk, logger, cfg.EventRetention())
+	require.NoError(t, err)
+	hubCtx, stopHub := context.WithCancel(context.Background())
+	hubDone := make(chan struct{})
+	go func() { defer close(hubDone); hub.Run(hubCtx) }()
+	t.Cleanup(func() { stopHub(); <-hubDone })
+	require.NoError(t, srv.RegisterEventRoutes(hub, wsSvc))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, tmpDir: tmpDir}
+	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, hub: hub, ws: wsSvc, tmpDir: tmpDir}
 }
 
 func (e *authEnv) seed(t *testing.T, login, password string, admin, mustChange bool) *api.User {

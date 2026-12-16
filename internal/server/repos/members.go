@@ -8,6 +8,7 @@ import (
 
 	"avcs/internal/server/audit"
 	"avcs/internal/server/authz"
+	"avcs/internal/server/events"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
 )
@@ -62,9 +63,12 @@ func (s *Service) SetMember(ctx context.Context, acc *authz.Access, userID int64
 			acc.RepoID, userID, string(role)); err != nil {
 			return fmt.Errorf("set the role of user %d in repository %d: %w", userID, acc.RepoID, err)
 		}
-		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+		if err := audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
 			Action: audit.MemberSet, Target: audit.RepoTarget(acc.Name), Details: api.Object{"user_id": userID, "role": string(role)},
-		})
+		}); err != nil {
+			return err
+		}
+		return events.Insert(ctx, tx, s.clk.Now(), acc.RepoID, api.EventRepoAccessChanged, api.RepoAccessChangedData{UserID: userID})
 	})
 }
 
@@ -81,8 +85,11 @@ func (s *Service) RemoveMember(ctx context.Context, acc *authz.Access, userID in
 		} else if n == 0 {
 			return apierr.NewNotFound("member")
 		}
-		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+		if err := audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
 			Action: audit.MemberRemove, Target: audit.RepoTarget(acc.Name), Details: api.Object{"user_id": userID},
-		})
+		}); err != nil {
+			return err
+		}
+		return events.Insert(ctx, tx, s.clk.Now(), acc.RepoID, api.EventRepoAccessChanged, api.RepoAccessChangedData{UserID: userID})
 	})
 }

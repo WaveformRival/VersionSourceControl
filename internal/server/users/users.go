@@ -16,6 +16,7 @@ import (
 	"avcs/internal/server/audit"
 	"avcs/internal/server/auth"
 	"avcs/internal/server/db"
+	"avcs/internal/server/events"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
 )
@@ -233,6 +234,9 @@ func (s *Service) Update(ctx context.Context, actorID, id int64, req api.UpdateU
 			return fmt.Errorf("update user %d: %w", id, err)
 		}
 		if err := audit.Record(ctx, tx, now, audit.Entry{Action: audit.UserUpdate, Target: audit.UserTarget(id), Details: changed}); err != nil {
+			return err
+		}
+		if err := events.InsertServer(ctx, tx, now, api.EventUserUpdated, api.UserUpdatedData{UserID: id}); err != nil {
 			return err
 		}
 		if cur.Disabled {

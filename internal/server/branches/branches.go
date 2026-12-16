@@ -12,6 +12,7 @@ import (
 	"avcs/internal/server/audit"
 	"avcs/internal/server/authz"
 	"avcs/internal/server/db"
+	"avcs/internal/server/events"
 	"avcs/internal/server/repos"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
@@ -130,11 +131,18 @@ func (s *Service) Create(ctx context.Context, acc *authz.Access, actorID int64, 
 		if out, err = get(ctx, tx, acc.RepoID, req.Name); err != nil {
 			return err
 		}
-		// The event branch.created is written by T2.8.
-		return audit.Record(ctx, tx, now, audit.Entry{
+		if err := audit.Record(ctx, tx, now, audit.Entry{
 			Action: audit.BranchCreate, Target: target(acc.Name, req.Name),
 			Details: api.Object{"from_commit_id": req.FromCommitID},
-		})
+		}); err != nil {
+			return err
+		}
+		creator, err := events.User(ctx, tx, actorID)
+		if err != nil {
+			return err
+		}
+		return events.Insert(ctx, tx, now, acc.RepoID, api.EventBranchCreated,
+			api.BranchCreatedData{Branch: out.Name, HeadCommitID: out.HeadCommitID, CreatedBy: creator})
 	})
 	if err != nil {
 		return nil, err
@@ -190,10 +198,12 @@ func (s *Service) Delete(ctx context.Context, acc *authz.Access, name string) er
 			db.FormatTime(now), acc.RepoID, authz.Key(name)); err != nil {
 			return fmt.Errorf("delete the branch %q: %w", name, err)
 		}
-		// The event branch.deleted is written by T2.8.
-		return audit.Record(ctx, tx, now, audit.Entry{
+		if err := audit.Record(ctx, tx, now, audit.Entry{
 			Action: audit.BranchDelete, Target: target(acc.Name, cur.Name), Details: api.Object{"head_commit_id": cur.HeadCommitID},
-		})
+		}); err != nil {
+			return err
+		}
+		return events.Insert(ctx, tx, now, acc.RepoID, api.EventBranchDeleted, api.BranchDeletedData{Branch: cur.Name})
 	})
 }
 

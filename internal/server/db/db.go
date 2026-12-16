@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // the driver "sqlite"
@@ -39,6 +40,18 @@ type DB struct {
 	write *sql.DB
 	read  *sql.DB
 	log   *slog.Logger
+
+	hooksMu sync.Mutex
+	hooks   []func()
+}
+
+// AfterCommit registers fn to run after every successful write transaction.
+// It runs in the goroutine of the writer, outside the transaction, so it must
+// not block and must not write.
+func (d *DB) AfterCommit(fn func()) {
+	d.hooksMu.Lock()
+	defer d.hooksMu.Unlock()
+	d.hooks = append(d.hooks, fn)
 }
 
 // Open opens the database file (creating it), applies the migrations and
@@ -173,6 +186,12 @@ func (d *DB) WriteTx(ctx context.Context, fn func(tx *sql.Tx) error) (err error)
 		return fmt.Errorf("commit a write transaction: %w", err)
 	}
 	done = true
+	d.hooksMu.Lock()
+	hooks := append([]func(){}, d.hooks...)
+	d.hooksMu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
 	return nil
 }
 

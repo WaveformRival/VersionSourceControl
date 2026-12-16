@@ -23,6 +23,7 @@ import (
 	"avcs/internal/server/audit"
 	"avcs/internal/server/authz"
 	"avcs/internal/server/db"
+	"avcs/internal/server/events"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
 	"avcs/pkg/core/compress"
@@ -413,9 +414,12 @@ func (s *Service) Update(ctx context.Context, acc *authz.Access, req api.UpdateR
 		if req.DefaultBranch != nil {
 			changed = append(changed, "default_branch")
 		}
-		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+		if err := audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
 			Action: audit.RepoUpdate, Target: audit.RepoTarget(acc.Name), Details: api.Object{"fields": changed},
-		})
+		}); err != nil {
+			return err
+		}
+		return events.Insert(ctx, tx, s.clk.Now(), acc.RepoID, api.EventRepoUpdated, api.RepoUpdatedData{})
 	})
 	if err != nil {
 		return nil, err
@@ -434,9 +438,12 @@ func (s *Service) SetArchived(ctx context.Context, acc *authz.Access, archived b
 		if _, err := tx.ExecContext(ctx, `UPDATE repos SET archived = ? WHERE id = ?`, b2i(archived), acc.RepoID); err != nil {
 			return fmt.Errorf("archive repository %d: %w", acc.RepoID, err)
 		}
-		return audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
+		if err := audit.Record(ctx, tx, s.clk.Now(), audit.Entry{
 			Action: audit.RepoArchive, Target: audit.RepoTarget(acc.Name), Details: api.Object{"archived": archived},
-		})
+		}); err != nil {
+			return err
+		}
+		return events.Insert(ctx, tx, s.clk.Now(), acc.RepoID, api.EventRepoUpdated, api.RepoUpdatedData{})
 	})
 	if err != nil {
 		return nil, err

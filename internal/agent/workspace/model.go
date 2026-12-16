@@ -7,12 +7,14 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"avcs/internal/clock"
 	"avcs/pkg/api"
+	"avcs/pkg/brand"
 	"avcs/pkg/core/hash"
 	"avcs/pkg/core/ignore"
 	"avcs/pkg/core/lockpolicy"
@@ -59,6 +61,9 @@ type Meta struct {
 	HeadCommit *int64
 }
 
+// serviceKey is the key of the service folder.
+var serviceKey = paths.PathKey(brand.WorkspaceDir)
+
 // Options are the dependencies of a Workspace.
 type Options struct {
 	Clock  clock.Clock
@@ -103,6 +108,12 @@ type Workspace struct {
 	dirtyMeta  bool
 	timer      *time.Timer
 	closed     bool
+
+	// The state of the scanner (under mu) and the one scan at a time.
+	scanning bool
+	lastScan *time.Time
+	problems []rpcproto.Problem
+	scanMu   sync.Mutex
 
 	flushMu sync.Mutex // one flush at a time, so that rows are written in order
 
@@ -216,13 +227,17 @@ type Summary struct {
 	MyLocksCount    int
 	EnforceReadonly bool
 	Lockable        []string
+	Scanning        bool
+	LastScanAt      *time.Time
+	Problems        []rpcproto.Problem
 }
 
 // Summary counts the model for the user with the given id (0: nobody).
 func (w *Workspace) Summary(userID int64) Summary {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	s := Summary{Meta: w.meta, EnforceReadonly: w.repo.Settings.EnforceReadonly, Lockable: w.repo.Settings.LockablePatterns}
+	s := Summary{Meta: w.meta, EnforceReadonly: w.repo.Settings.EnforceReadonly, Lockable: w.repo.Settings.LockablePatterns,
+		Scanning: w.scanning, LastScanAt: w.lastScan, Problems: slices.Clone(w.problems)}
 	for _, f := range w.files {
 		if f.Conflict != nil {
 			s.ConflictCount++

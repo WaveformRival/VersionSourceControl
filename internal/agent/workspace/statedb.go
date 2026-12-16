@@ -385,8 +385,10 @@ func writeFile(ctx context.Context, tx *sql.Tx, key string, f *FileRec) error {
 	return err
 }
 
-// Close writes what is pending and closes state.db.
+// Close waits for a running scan, writes what is pending and closes state.db.
 func (w *Workspace) Close(ctx context.Context) error {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()

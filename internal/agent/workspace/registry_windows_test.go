@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -236,4 +238,93 @@ func TestRemoveLeavesAForeignServiceFolder(t *testing.T) {
 	r := open(t, e.st)
 	require.NoError(t, r.Remove(t.Context(), row.ID, false))
 	require.FileExists(t, marker)
+}
+
+type events struct {
+	mu   sync.Mutex
+	list []rpcproto.WorkspaceChanged
+}
+
+func (e *events) Publish(_, _ string, data any) {
+	if c, ok := data.(rpcproto.WorkspaceChanged); ok {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.list = append(e.list, c)
+	}
+}
+
+func (e *events) last() (rpcproto.WorkspaceChanged, int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.list) == 0 {
+		return rpcproto.WorkspaceChanged{}, 0
+	}
+	return e.list[len(e.list)-1], len(e.list)
+}
+
+func TestScansAtStartPeriodicallyAndOnRefresh(t *testing.T) {
+	e := newEnv(t)
+	row, w := add(t, e.st, "Scan")
+	require.NoError(t, w.Close(t.Context()))
+	require.NoError(t, os.WriteFile(filepath.Join(row.RootPath, "a.txt"), []byte("a"), 0o600))
+
+	ev := &events{}
+	r := workspace.NewRegistry(workspace.RegistryOptions{Store: e.st, Events: ev, RescanEvery: 20 * time.Millisecond})
+	require.NoError(t, r.Open(t.Context()))
+	t.Cleanup(func() { r.Close(context.Background()) })
+	r.Start(t.Context())
+	ws, err := r.Get(row.ID)
+	require.NoError(t, err)
+	has := func(p string) func() bool {
+		return func() bool { _, ok := ws.File(p); return ok }
+	}
+	require.Eventually(t, has("a.txt"), 10*time.Second, 10*time.Millisecond, "scanned at the start")
+	require.NoError(t, os.WriteFile(filepath.Join(row.RootPath, "b.txt"), []byte("b"), 0o600))
+	require.Eventually(t, has("b.txt"), 10*time.Second, 10*time.Millisecond, "scanned again later")
+
+	require.Eventually(t, func() bool { _, n := ev.last(); return n >= 2 }, 10*time.Second, 10*time.Millisecond)
+	change, _ := ev.last()
+	require.Equal(t, rpcproto.WorkspaceChanged{WorkspaceID: row.ID, Reason: rpcproto.ReasonScan}, change)
+	info, err := r.Info(t.Context(), row.ID)
+	require.NoError(t, err)
+	require.NotNil(t, info.LastScanAt)
+
+	// The background scans end with the removal.
+	require.NoError(t, r.Remove(t.Context(), row.ID, false))
+	_, n := ev.last()
+	require.Never(t, func() bool { _, now := ev.last(); return now != n }, 200*time.Millisecond, 20*time.Millisecond)
+}
+
+func TestRefreshPaths(t *testing.T) {
+	e := newEnv(t)
+	row, w := add(t, e.st, "Refresh")
+	require.NoError(t, w.Close(t.Context()))
+	ev := &events{}
+	r := workspace.NewRegistry(workspace.RegistryOptions{Store: e.st, Events: ev})
+	require.NoError(t, r.Open(t.Context()))
+	t.Cleanup(func() { r.Close(context.Background()) })
+	ws, err := r.Get(row.ID)
+	require.NoError(t, err)
+	for _, p := range []string{"Content/a.txt", "Content/b.txt", "c.txt"} {
+		abs := filepath.Join(row.RootPath, filepath.FromSlash(p))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o700))
+		require.NoError(t, os.WriteFile(abs, []byte("x"), 0o600))
+	}
+
+	// an absolute path with forward slashes, as UE sends it, and a repository path
+	abs := filepath.ToSlash(row.RootPath) + "/Content/a.txt"
+	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{abs, `Content\b.txt`}, nil))
+	require.Len(t, ws.Files(), 2)
+	change, _ := ev.last()
+	require.Equal(t, []string{"Content/a.txt", "Content/b.txt"}, change.Paths)
+
+	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{row.RootPath}, nil), "the root is everything")
+	require.Len(t, ws.Files(), 3)
+
+	err = r.Refresh(t.Context(), row.ID, []string{filepath.Dir(row.RootPath)}, nil)
+	require.True(t, rpcproto.IsCode(err, rpcproto.CodePathOutsideWorkspace), err)
+	err = r.Refresh(t.Context(), row.ID, []string{"../x"}, nil)
+	require.True(t, rpcproto.IsCode(err, rpcproto.CodeInvalidParams), err)
+	err = r.Refresh(t.Context(), "nope", nil, nil)
+	require.True(t, rpcproto.IsCode(err, rpcproto.CodeWorkspaceNotFound), err)
 }

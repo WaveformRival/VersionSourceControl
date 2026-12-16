@@ -28,6 +28,17 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return r.Find(c.Context, p.Path)
 	})
+	s.Handle(rpcproto.MethodWorkspaceRefresh, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceRefreshParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		var progress ScanProgress
+		if c.Op != nil {
+			progress = c.Op.Report
+		}
+		return rpcproto.Empty{}, r.Refresh(c.Context, p.WorkspaceID, p.Paths, progress)
+	})
 	s.Handle(rpcproto.MethodWorkspaceRemove, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceRemoveParams
 		if err := c.Params(&p); err != nil {

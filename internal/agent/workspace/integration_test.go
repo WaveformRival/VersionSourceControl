@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -102,6 +103,12 @@ func TestWorkspaceMethodsOverThePipe(t *testing.T) {
 		require.NoError(t, call(rpcproto.MethodWorkspaceInfo, rpcproto.WorkspaceIDParams{WorkspaceID: row.ID}, &info))
 		return info.Connection == rpcproto.ConnOnline
 	}, 20*time.Second, 50*time.Millisecond)
+
+	// the files are scanned in the background and on workspace.refresh
+	require.NoError(t, os.WriteFile(filepath.Join(row.RootPath, "new.txt"), []byte("new"), 0o600))
+	require.NoError(t, call(rpcproto.MethodWorkspaceRefresh, rpcproto.WorkspaceRefreshParams{WorkspaceID: row.ID, OpID: uuid.NewString()}, nil))
+	require.NoError(t, call(rpcproto.MethodWorkspaceInfo, rpcproto.WorkspaceIDParams{WorkspaceID: row.ID}, &info))
+	require.NotNil(t, info.LastScanAt)
 
 	err = call(rpcproto.MethodAuthRemoveServer, rpcproto.ServerParams{ServerURL: srv.URL}, nil)
 	require.True(t, rpcproto.IsCode(err, rpcproto.CodeInvalidParams), "a server with a working copy stays: %v", err)

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -32,6 +33,15 @@ type RegistryOptions struct {
 	Store   *store.Store
 	Servers Servers
 	Options Options
+	// Events receives workspace_changed (may be nil).
+	Events Publisher
+	// RescanEvery overrides the setting full_rescan_minutes (tests).
+	RescanEvery time.Duration
+}
+
+// Publisher delivers events to the subscribers of the pipe.
+type Publisher interface {
+	Publish(workspaceID, event string, data any)
 }
 
 // Registry holds the working copies of the user.
@@ -40,6 +50,7 @@ type Registry struct {
 
 	mu    sync.RWMutex
 	items map[string]*item
+	ctx   context.Context // of the background scans; nil before Start
 }
 
 // item is a working copy of agent.db; ws is nil when it could not be opened
@@ -47,6 +58,9 @@ type Registry struct {
 type item struct {
 	row store.Workspace
 	ws  *Workspace
+
+	stopScans context.CancelFunc
+	scansDone chan struct{}
 }
 
 // NewRegistry returns a Registry; Open fills it.
@@ -91,11 +105,133 @@ func (r *Registry) open(ctx context.Context, row store.Workspace) *Workspace {
 	return w
 }
 
+// Start scans every open working copy now and then every
+// full_rescan_minutes, until ctx ends or Close (04 §4.1).
+func (r *Registry) Start(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ctx = ctx
+	for _, it := range r.items {
+		r.startScansLocked(it)
+	}
+}
+
+func (r *Registry) startScansLocked(it *item) {
+	if r.ctx == nil || it.ws == nil || it.stopScans != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(r.ctx)
+	it.stopScans, it.scansDone = cancel, make(chan struct{})
+	go r.scanLoop(ctx, it.row.ID, it.ws, it.scansDone)
+}
+
+// stopScans ends the background scans of a working copy and waits for them.
+func (r *Registry) stopScans(it *item) {
+	r.mu.Lock()
+	stop, done := it.stopScans, it.scansDone
+	it.stopScans, it.scansDone = nil, nil
+	r.mu.Unlock()
+	if stop != nil {
+		stop()
+		<-done
+	}
+}
+
+func (r *Registry) scanLoop(ctx context.Context, id string, w *Workspace, done chan struct{}) {
+	defer close(done)
+	for {
+		if err := r.scan(ctx, id, w, nil, nil); err != nil && ctx.Err() == nil {
+			r.o.Options.Logger.Warn("scan the working copy", "root", w.Root(), "error", err)
+		}
+		t := time.NewTimer(r.rescanEvery(ctx))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (r *Registry) rescanEvery(ctx context.Context) time.Duration {
+	if r.o.RescanEvery > 0 {
+		return r.o.RescanEvery
+	}
+	s, err := r.o.Store.Settings(ctx)
+	if err != nil {
+		s = rpcproto.DefaultSettings()
+	}
+	return time.Duration(s.FullRescanMinutes) * time.Minute
+}
+
+// scan runs one scan and tells the subscribers that the files may have changed.
+func (r *Registry) scan(ctx context.Context, id string, w *Workspace, scopes []string, progress ScanProgress) error {
+	if err := w.Scan(ctx, scopes, progress); err != nil {
+		return err
+	}
+	if r.o.Events != nil {
+		r.o.Events.Publish(id, rpcproto.EventWorkspaceChanged,
+			rpcproto.WorkspaceChanged{WorkspaceID: id, Paths: scopes, Reason: rpcproto.ReasonScan})
+	}
+	return nil
+}
+
+// Refresh scans a working copy, or the given paths of it, which may be
+// absolute or repository paths (workspace.refresh, 04 §10).
+func (r *Registry) Refresh(ctx context.Context, id string, list []string, progress ScanProgress) error {
+	w, err := r.Get(id)
+	if err != nil {
+		return err
+	}
+	var scopes []string
+	for _, p := range list {
+		rel, err := w.repoPath(p)
+		if err != nil {
+			return err
+		}
+		if rel == "" { // the root: everything
+			scopes = nil
+			break
+		}
+		scopes = append(scopes, rel)
+	}
+	return r.scan(ctx, id, w, scopes, progress)
+}
+
+// repoPath brings a path of a client to the form of the repository; "" is the root.
+func (w *Workspace) repoPath(p string) (string, error) {
+	outside := rpcproto.NewError(rpcproto.CodePathOutsideWorkspace, "Путь вне рабочей копии: "+p).
+		WithDetails(map[string]any{"paths": []string{p}})
+	if filepath.IsAbs(p) {
+		if !inside(w.root, p) {
+			return "", outside
+		}
+		if inside(p, w.root) {
+			return "", nil
+		}
+		rel, err := paths.FromOS(w.root, p)
+		if err != nil {
+			return "", rpcproto.NewError(rpcproto.CodeInvalidParams, "Недопустимый путь: "+p)
+		}
+		return rel, nil
+	}
+	rel := strings.Trim(strings.ReplaceAll(p, "\\", "/"), "/")
+	if rel == "" || rel == "." {
+		return "", nil
+	}
+	if err := paths.Validate(rel); err != nil {
+		return "", rpcproto.NewError(rpcproto.CodeInvalidParams, "Недопустимый путь: "+p)
+	}
+	return rel, nil
+}
+
 // Add puts a working copy that was just created into the registry.
 func (r *Registry) Add(row store.Workspace, w *Workspace) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.items[row.ID] = &item{row: row, ws: w}
+	it := &item{row: row, ws: w}
+	r.items[row.ID] = it
+	r.startScansLocked(it)
 }
 
 // Get returns the open working copy with the id.
@@ -111,6 +247,16 @@ func (r *Registry) Get(id string) (*Workspace, error) {
 
 // Close writes and closes all working copies.
 func (r *Registry) Close(ctx context.Context) {
+	r.mu.Lock()
+	r.ctx = nil
+	items := make([]*item, 0, len(r.items))
+	for _, it := range r.items {
+		items = append(items, it)
+	}
+	r.mu.Unlock()
+	for _, it := range items {
+		r.stopScans(it)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, it := range r.items {
@@ -202,7 +348,7 @@ func (r *Registry) Find(ctx context.Context, path string) (rpcproto.WorkspaceInf
 }
 
 // info builds WorkspaceInfo. The counters of changes and of incoming files are
-// filled by the status (T3.7); the scanner state comes with the scanner (T3.4).
+// filled by the status (T3.7).
 func (r *Registry) info(ctx context.Context, it *item) (rpcproto.WorkspaceInfo, error) {
 	row := it.row
 	out := rpcproto.WorkspaceInfo{
@@ -231,6 +377,11 @@ func (r *Registry) info(ctx context.Context, it *item) (rpcproto.WorkspaceInfo, 
 	out.EnforceReadonly = s.EnforceReadonly
 	out.LockablePatterns = append(out.LockablePatterns, s.Lockable...)
 	out.BusyOp = it.ws.Busy()
+	if s.Scanning {
+		out.ScanState = rpcproto.ScanScanning
+	}
+	out.LastScanAt = s.LastScanAt
+	out.Problems = append(out.Problems, s.Problems...)
 	return out, nil
 }
 
@@ -249,6 +400,14 @@ func (r *Registry) Remove(ctx context.Context, id string, deleteFiles bool) erro
 			return err
 		}
 		defer release()
+		r.stopScans(it)
+		defer func() { // a removal that failed leaves a working copy that is scanned again
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.items[id] == it {
+				r.startScansLocked(it)
+			}
+		}()
 	} else if deleteFiles {
 		return rpcproto.NewError(rpcproto.CodeInvalidParams,
 			"Рабочая копия не открывается, поэтому файлы удалить нельзя. Удалите её без файлов.")

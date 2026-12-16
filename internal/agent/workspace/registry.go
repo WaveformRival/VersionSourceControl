@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -37,6 +38,13 @@ type RegistryOptions struct {
 	Events Publisher
 	// RescanEvery overrides the setting full_rescan_minutes (tests).
 	RescanEvery time.Duration
+	// WatchQuiet, WatchMax, WatchBuffer and PollEvery override the debounce,
+	// the buffer of the watcher and the pause between scans without one (tests).
+	WatchQuiet, WatchMax time.Duration
+	WatchBuffer          int
+	PollEvery            time.Duration
+
+	watch watchFunc // watchDir, replaced in tests
 }
 
 // Publisher delivers events to the subscribers of the pipe.
@@ -66,6 +74,13 @@ type item struct {
 // NewRegistry returns a Registry; Open fills it.
 func NewRegistry(o RegistryOptions) *Registry {
 	o.Options = o.Options.withDefaults()
+	o.WatchQuiet = cmp.Or(o.WatchQuiet, watchQuiet)
+	o.WatchMax = cmp.Or(o.WatchMax, watchMax)
+	o.WatchBuffer = cmp.Or(o.WatchBuffer, watchBuffer)
+	o.PollEvery = cmp.Or(o.PollEvery, pollEvery)
+	if o.watch == nil {
+		o.watch = watchDir
+	}
 	return &Registry{o: o, items: map[string]*item{}}
 }
 
@@ -137,18 +152,78 @@ func (r *Registry) stopScans(it *item) {
 	}
 }
 
+// scanLoop keeps the model of one working copy in step with its disk: it scans
+// at the start and then periodically, and handles what the watcher reports
+// (04 §4). Without a watcher it scans every minute instead.
 func (r *Registry) scanLoop(ctx context.Context, id string, w *Workspace, done chan struct{}) {
 	defer close(done)
-	for {
-		if err := r.scan(ctx, id, w, nil, nil); err != nil && ctx.Err() == nil {
-			r.o.Options.Logger.Warn("scan the working copy", "root", w.Root(), "error", err)
+	log := r.o.Options.Logger.With("root", w.Root())
+	p := newPending()
+	var stop func()
+	warned := false
+	watch := func() {
+		var err error
+		if stop, err = r.o.watch(w.Root(), r.o.WatchBuffer, p); err != nil && !warned {
+			warned = true
+			log.Warn("the working copy is not watched, it is scanned periodically", "error", err)
 		}
-		t := time.NewTimer(r.rescanEvery(ctx))
+	}
+	unwatch := func() {
+		if stop != nil {
+			stop()
+			stop = nil
+		}
+	}
+	defer unwatch()
+
+	run := func(scopes []string) {
+		if err := r.scan(ctx, id, w, scopes, nil, true); err != nil && ctx.Err() == nil {
+			log.Warn("scan the working copy", "error", err)
+		}
+	}
+	periodic := time.NewTimer(0)
+	defer periodic.Stop()
+	debounce := time.NewTimer(time.Hour)
+	debounce.Stop()
+	defer debounce.Stop()
+	for {
 		select {
 		case <-ctx.Done():
-			t.Stop()
 			return
-		case <-t.C:
+		case <-periodic.C:
+			// The watch starts before the scan, so that nothing falls between them.
+			if stop == nil {
+				watch()
+			}
+			p.take() // the full scan sees all that was reported
+			run(nil)
+			every := r.rescanEvery(ctx)
+			if stop == nil {
+				every = min(every, r.o.PollEvery)
+			}
+			periodic.Reset(every)
+		case <-p.notify:
+			if err := p.failure(); err != nil {
+				log.Warn("the watcher has ended", "error", err)
+				unwatch()
+				periodic.Reset(r.o.PollEvery)
+			}
+			if at, ok := p.due(r.o.WatchQuiet, r.o.WatchMax); ok {
+				debounce.Reset(time.Until(at))
+			}
+		case <-debounce.C:
+			list, all := p.take()
+			if all {
+				run(nil)
+				continue
+			}
+			scopes, full := w.dirtyScopes(list)
+			switch {
+			case full:
+				run(nil)
+			case len(scopes) > 0:
+				run(scopes)
+			}
 		}
 	}
 }
@@ -165,8 +240,8 @@ func (r *Registry) rescanEvery(ctx context.Context) time.Duration {
 }
 
 // scan runs one scan and tells the subscribers that the files may have changed.
-func (r *Registry) scan(ctx context.Context, id string, w *Workspace, scopes []string, progress ScanProgress) error {
-	if err := w.Scan(ctx, scopes, progress); err != nil {
+func (r *Registry) scan(ctx context.Context, id string, w *Workspace, scopes []string, progress ScanProgress, spelled bool) error {
+	if err := w.scanPaths(ctx, scopes, progress, spelled); err != nil {
 		return err
 	}
 	if r.o.Events != nil {
@@ -195,7 +270,7 @@ func (r *Registry) Refresh(ctx context.Context, id string, list []string, progre
 		}
 		scopes = append(scopes, rel)
 	}
-	return r.scan(ctx, id, w, scopes, progress)
+	return r.scan(ctx, id, w, scopes, progress, false)
 }
 
 // repoPath brings a path of a client to the form of the repository; "" is the root.

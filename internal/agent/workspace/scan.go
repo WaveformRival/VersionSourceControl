@@ -55,6 +55,12 @@ type scan struct {
 // paths of files or folders; none means the whole working copy. Scans of one
 // working copy run one at a time, beside its heavy operation.
 func (w *Workspace) Scan(ctx context.Context, scopes []string, progress ScanProgress) error {
+	return w.scanPaths(ctx, scopes, progress, false)
+}
+
+// scanPaths is Scan; spelled says that the scopes are already written as on
+// disk, which saves looking it up for each of the many paths of a watcher.
+func (w *Workspace) scanPaths(ctx context.Context, scopes []string, progress ScanProgress, spelled bool) error {
 	full := len(scopes) == 0 || slices.Contains(scopes, "")
 	if full {
 		scopes = []string{""}
@@ -80,6 +86,13 @@ func (w *Workspace) Scan(ctx context.Context, scopes []string, progress ScanProg
 	}
 
 	s := w.newScan()
+	if !spelled {
+		on := make([]string, len(scopes))
+		for i, scope := range scopes {
+			on[i] = diskSpelling(w.root, scope)
+		}
+		scopes = on
+	}
 	for _, scope := range scopes {
 		if err := s.walk(ctx, scope); err != nil {
 			return err
@@ -119,7 +132,6 @@ func (s *scan) trackedUnder(dirKey string) bool {
 }
 
 func (s *scan) walk(ctx context.Context, scope string) error {
-	scope = diskSpelling(s.w.root, scope)
 	start := paths.ToOS(s.w.root, scope)
 	if scope != "" && viaLink(s.w.root, scope) {
 		s.problem(scope, rpcproto.ProblemSymlink)
@@ -350,14 +362,32 @@ func hashFile(ctx context.Context, abs string, buf []byte) (_ hash.Hash, _ fs.Fi
 	return h.Sum(), info, nil
 }
 
-func inScope(key string, scopes []string) bool {
-	for _, s := range scopes {
-		s = paths.PathKey(s)
-		if s == "" || key == s || strings.HasPrefix(key, s+"/") {
+// scopeSet holds the keys of files and folders.
+type scopeSet map[string]struct{}
+
+func newScopeSet(list []string) scopeSet {
+	s := make(scopeSet, len(list))
+	for _, p := range list {
+		s[paths.PathKey(p)] = struct{}{}
+	}
+	return s
+}
+
+// covers reports whether the key is one of the set or lies below one; "" covers all.
+func (s scopeSet) covers(key string) bool {
+	if _, ok := s[""]; ok {
+		return true
+	}
+	for {
+		if _, ok := s[key]; ok {
 			return true
 		}
+		i := strings.LastIndexByte(key, '/')
+		if i < 0 {
+			return false
+		}
+		key = key[:i]
 	}
-	return false
 }
 
 // apply writes the result into the model. A record that somebody changed since
@@ -387,15 +417,16 @@ func (s *scan) apply(scopes []string, full, complete bool) {
 		if !complete {
 			return
 		}
+		scoped, unread := newScopeSet(scopes), newScopeSet(s.unread)
 		for key, old := range s.snap {
-			if old.DiskSize == nil || s.found[key] != nil || w.files[key] != old || !inScope(key, scopes) || inScope(key, s.unread) {
+			if old.DiskSize == nil || s.found[key] != nil || w.files[key] != old || !scoped.covers(key) || unread.covers(key) {
 				continue
 			}
 			rec := *old
 			rec.DiskSize, rec.DiskMtime, rec.DiskBlob, rec.DiskRacy = nil, 0, nil, false
 			tx.PutFile(rec)
 		}
-		s.setProblemsLocked(scopes, full)
+		s.setProblemsLocked(scoped, full)
 	})
 }
 
@@ -423,11 +454,11 @@ func sameRec(a, b FileRec) bool {
 }
 
 // setProblemsLocked replaces the problems of the scanned scopes; mu is held.
-func (s *scan) setProblemsLocked(scopes []string, full bool) {
+func (s *scan) setProblemsLocked(scoped scopeSet, full bool) {
 	var list []rpcproto.Problem
 	if !full {
 		for _, p := range s.w.problems {
-			if !inScope(paths.PathKey(p.Path), scopes) {
+			if !scoped.covers(paths.PathKey(p.Path)) {
 				list = append(list, p)
 			}
 		}

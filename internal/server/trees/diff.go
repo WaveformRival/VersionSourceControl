@@ -131,3 +131,62 @@ func (s *Store) diffEntry(ctx context.Context, q Querier, repoID int64, prefix s
 	}
 	return fmt.Errorf("tree entry of an unknown type: %v / %v", ea, eb)
 }
+
+// Resolve walks prefix ("" is the root, "A/b" a folder; case does not matter)
+// from the tree root and returns the tree of that folder and its path with the
+// names as the trees spell them. found is false when there is no such folder
+// (a file on the way counts as none); the hash is then zero and the path is
+// the prefix as given.
+func (s *Store) Resolve(ctx context.Context, q Querier, repoID int64, root hash.Hash, prefix string) (h hash.Hash, canon string, found bool, err error) {
+	prefix = strings.Trim(prefix, "/")
+	if prefix == "" {
+		return root, "", true, nil
+	}
+	cur := root
+	var names []string
+	for _, seg := range strings.Split(prefix, "/") {
+		entries, err := s.Load(ctx, q, repoID, cur)
+		if err != nil {
+			return hash.Hash{}, prefix, false, err
+		}
+		next := (*Entry)(nil)
+		for i := range entries {
+			if strings.EqualFold(entries[i].Name, seg) {
+				next = &entries[i]
+				break
+			}
+		}
+		if next == nil || next.Type != TypeDir {
+			return hash.Hash{}, prefix, false, nil
+		}
+		if cur, err = parseHash(*next); err != nil {
+			return hash.Hash{}, prefix, false, err
+		}
+		names = append(names, next.Name)
+	}
+	return cur, strings.Join(names, "/"), true, nil
+}
+
+// DiffUnder is Diff limited to the folder prefix of both trees; the paths
+// that emit gets are complete, from the root.
+func (s *Store) DiffUnder(ctx context.Context, q Querier, repoID int64, a, b hash.Hash, prefix string, emit func(DiffEntry) error) error {
+	ha, ca, fa, err := s.Resolve(ctx, q, repoID, a, prefix)
+	if err != nil {
+		return err
+	}
+	hb, cb, fb, err := s.Resolve(ctx, q, repoID, b, prefix)
+	if err != nil {
+		return err
+	}
+	canon := cb
+	if !fb {
+		canon = ca
+	}
+	if !fa && !fb {
+		return nil
+	}
+	if canon != "" {
+		canon += "/"
+	}
+	return s.diff(ctx, q, repoID, ha, hb, canon, emit)
+}

@@ -22,10 +22,12 @@ import (
 	"avcs/internal/server/authz"
 	"avcs/internal/server/blobs"
 	"avcs/internal/server/chunks"
+	"avcs/internal/server/commits"
 	"avcs/internal/server/config"
 	"avcs/internal/server/db"
 	"avcs/internal/server/httpapi"
 	"avcs/internal/server/repos"
+	"avcs/internal/server/trees"
 	"avcs/internal/server/users"
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
@@ -46,6 +48,7 @@ type authEnv struct {
 	objects string
 	chunks  *chunks.Store
 	blobs   *blobs.Service
+	commits *commits.Service
 	tmpDir  string
 }
 
@@ -83,9 +86,11 @@ func newAuthEnv(t *testing.T) *authEnv {
 	bs := blobs.New(d, clk, cs)
 	require.NoError(t, srv.RegisterChunkRoutes(cs, authz.New(d)))
 	require.NoError(t, srv.RegisterBlobRoutes(bs, authz.New(d)))
+	cm := commits.New(d, clk, trees.New(d, 0))
+	require.NoError(t, srv.RegisterCommitRoutes(cm, authz.New(d)))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, tmpDir: tmpDir}
+	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, tmpDir: tmpDir}
 }
 
 func (e *authEnv) seed(t *testing.T, login, password string, admin, mustChange bool) *api.User {

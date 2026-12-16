@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"avcs/internal/agent/app"
+	"avcs/internal/agent/autostart"
 	"avcs/internal/agent/config"
 	"avcs/pkg/agentclient"
 	"avcs/pkg/brand"
@@ -43,7 +44,11 @@ type deps struct {
 func realDeps() deps {
 	return deps{
 		runAgent: func(ctx context.Context, cfg *config.Config) error {
-			return app.Run(ctx, app.Options{Config: cfg, Version: brand.Version})
+			o := app.Options{Config: cfg, Version: brand.Version}
+			if !cfg.NoAutostart { // tests do not touch the registry of the user
+				o.Autostart = autostart.Default()
+			}
+			return app.Run(ctx, o)
 		},
 		waitExit: waitProcessExit,
 	}

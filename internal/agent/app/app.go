@@ -65,6 +65,9 @@ type Options struct {
 	Servers servers.Tuning
 	// Extra registers more methods on the server; the later tasks of the plan do it.
 	Extra func(s *rpc.Server)
+	// Autostart turns the start with Windows on and off; nil leaves it alone
+	// (tests, AVCS_NO_AUTOSTART).
+	Autostart interface{ Apply(enabled bool) error }
 	// Ready is called with the endpoint once the pipe is open and the file is written.
 	Ready func(rpcproto.Endpoint)
 }
@@ -118,9 +121,17 @@ func Run(ctx context.Context, o Options) (err error) {
 	defer stop()
 	hub := rpc.NewHub()
 	reg := ops.New(o.Clock, hub)
+	var manager *servers.Manager
+	apply := func(s rpcproto.Settings) error {
+		manager.SetBandwidth(s.BandwidthLimitMbps)
+		if o.Autostart == nil {
+			return nil
+		}
+		return o.Autostart.Apply(s.Autostart)
+	}
 	srv := rpc.New(rpc.Options{
 		Logger: log, Version: o.Version, PID: os.Getpid(), Ops: reg, Hub: hub, Settings: st,
-		Shutdown: stop,
+		ApplySettings: apply, Shutdown: stop,
 	})
 	if o.Creds == nil {
 		o.Creds = creds.New(cfg.MemoryCreds)
@@ -130,11 +141,20 @@ func Run(ctx context.Context, o Options) (err error) {
 		log.Warn("read the host name", "error", err) // the device name of the login is less helpful
 		host = "windows"
 	}
-	manager := servers.New(servers.Options{
+	manager = servers.New(servers.Options{
 		Store: st, Creds: o.Creds, Events: hub, Logger: log, Version: o.Version,
 		DeviceName: host + " / avcs-agent", Tuning: o.Servers,
 	})
 	manager.Register(srv)
+	settings, err := st.Settings(ctx)
+	if err != nil {
+		log.Error("read the settings", "error", err)
+		return err
+	}
+	if aerr := apply(settings); aerr != nil {
+		log.Warn("apply the settings", "error", aerr) // the agent works without the autostart
+	}
+	registerDiagnostics(srv, cfg, st)
 	workspaces := workspace.NewRegistry(workspace.RegistryOptions{
 		Store: st, Servers: manager, Events: hub, Revisions: cfg.RevisionsPath(), Options: workspace.Options{Clock: o.Clock, Logger: log},
 	})

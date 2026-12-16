@@ -34,6 +34,8 @@ type Options struct {
 	Hub     *Hub
 	// Settings serves agent.settings.*.
 	Settings SettingsStore
+	// ApplySettings puts stored settings into effect (autostart, speed limit); may be nil.
+	ApplySettings func(rpcproto.Settings) error
 	// Shutdown asks the process to stop; it is called after the answer to agent.shutdown is sent.
 	Shutdown func()
 }

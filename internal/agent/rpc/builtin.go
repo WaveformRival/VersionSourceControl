@@ -41,7 +41,17 @@ func (s *Server) registerBuiltin() {
 		if errors.As(err, &ve) {
 			return nil, rpcproto.NewError(rpcproto.CodeInvalidParams, "Настройка "+ve.Field+": "+ve.Reason)
 		}
-		return cur, err
+		if err != nil {
+			return nil, err
+		}
+		if s.o.ApplySettings != nil {
+			if err := s.o.ApplySettings(cur); err != nil {
+				s.log.Warn("apply the settings", "error", err)
+				return nil, rpcproto.NewError(rpcproto.CodeInternal,
+					"Настройки сохранены, но автозапуск изменить не удалось")
+			}
+		}
+		return cur, nil
 	})
 
 	s.Handle(rpcproto.MethodOpsCancel, func(c *Call) (any, error) {

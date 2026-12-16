@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"avcs/pkg/api"
 	"avcs/pkg/api/apierr"
 	"avcs/pkg/rpcproto"
@@ -36,6 +38,8 @@ type Config struct {
 	Pin string
 	// Token returns the current token, or "" when there is none.
 	Token func() string
+	// Limiter bounds the speed of the bodies of requests and answers (may be nil).
+	Limiter *rate.Limiter
 	// Version is the version of the agent for X-AVCS-Client.
 	Version string
 	Logger  *slog.Logger
@@ -257,9 +261,25 @@ func (c *Client) send(ctx context.Context, r Request, body []byte) (*http.Respon
 	for k, v := range r.Header {
 		req.Header[http.CanonicalHeaderKey(k)] = v
 	}
+	if l := c.cfg.Limiter; l != nil {
+		if body != nil { // NewRequest has set ContentLength; only the reading is slowed
+			get := req.GetBody
+			req.GetBody = func() (io.ReadCloser, error) {
+				b, err := get()
+				if err != nil {
+					return nil, err
+				}
+				return limitBody(ctx, b, l), nil
+			}
+			req.Body = limitBody(ctx, req.Body, l)
+		}
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // classified by the caller
+	}
+	if c.cfg.Limiter != nil {
+		resp.Body = limitBody(ctx, resp.Body, c.cfg.Limiter)
 	}
 	return resp, nil
 }

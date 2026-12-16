@@ -17,6 +17,7 @@ require (
 	github.com/zeebo/blake3 v0.3.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
+	golang.org/x/time v0.16.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	modernc.org/sqlite v1.64.0
 )

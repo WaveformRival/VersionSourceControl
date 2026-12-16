@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"avcs/internal/agent/creds"
 	"avcs/internal/agent/serverclient"
 	"avcs/internal/agent/store"
@@ -64,6 +66,8 @@ type Options struct {
 // Manager owns the connections to the servers.
 type Manager struct {
 	o Options
+	// limit is the speed limit of the transfers, one for all servers.
+	limit *rate.Limiter
 
 	mu       sync.Mutex
 	entries  map[string]*entry
@@ -83,8 +87,11 @@ func New(o Options) *Manager {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Manager{o: o, entries: map[string]*entry{}}
+	return &Manager{o: o, limit: serverclient.NewLimiter(), entries: map[string]*entry{}}
 }
+
+// SetBandwidth applies the setting bandwidth_limit_mbps (0 — no limit).
+func (m *Manager) SetBandwidth(mbps int) { serverclient.SetBandwidth(m.limit, mbps) }
 
 // Listen sets who is told what the servers report; call it before Start.
 func (m *Manager) Listen(l Listener) {
@@ -165,7 +172,7 @@ func (m *Manager) entry(ctx context.Context, url string) (*entry, error) {
 		return e, nil
 	}
 	e := &entry{client: serverclient.New(serverclient.Config{
-		URL: url, Pin: pin, Version: m.o.Version, Logger: m.o.Logger, RetryPauses: m.o.Tuning.RetryPauses,
+		URL: url, Pin: pin, Limiter: m.limit, Version: m.o.Version, Logger: m.o.Logger, RetryPauses: m.o.Tuning.RetryPauses,
 		Token: func() string { return m.token(url) },
 		OnState: func(s rpcproto.Connection) {
 			m.publish(rpcproto.EventConnection, rpcproto.ConnectionChanged{ServerURL: url, State: s})

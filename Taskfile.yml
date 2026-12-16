@@ -43,6 +43,12 @@ tasks:
       - go test -tags large -run 'S25' -count=1 -timeout 60m -v ./cmd/avcs-server/
       - go test -tags integration,large -run 'Large' -count=1 -timeout 60m -v ./internal/agent/workspace/
 
+  bench:
+    desc: 'Run the benchmarks of 08 §6.3 on this machine, e.g. task bench SPEC=large'
+    platforms: [windows]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench.ps1 -Spec {{.SPEC | default "small"}}
+
   build:server:
     desc: Build avcs-server for Windows and Linux into dist/
     cmds:

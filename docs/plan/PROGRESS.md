@@ -45,7 +45,7 @@
 | T3.12 Revert и конфликты | готова | 2026-12-16 | см. `git log` (`T3.12: ...`) | `changes.revert`, `changes.exclude`/`include`, `conflicts.resolve` (`04` §6.5). A5, A10, A12 на настоящем сервере, юнит-тест по таблице resolve. Уточнения — в `DECISIONS.md` |
 | T3.13 История и ветки | готова | 2026-12-16 | см. `git log` (`T3.13: ...`) | `history.list`/`commit`, `files.export_revision`, `branches.list`/`create`/`switch`, `include_history` в `status.get` (`04` §6.7, §6.8). A18 и побайтная проверка старой версии на настоящем сервере. Уточнения — в `DECISIONS.md` |
 | T3.14 Автозапуск, настройки, диагностика | готова | 2026-12-16 | см. `git log` (`T3.14: ...`) | Значение `Run` по настройке `autostart` (`04` §1), `agent.diagnostics` (zip без токенов), ограничение скорости `bandwidth_limit_mbps` (`04` §8.2). `agent.settings.*` были в T3.1. Уточнения — в `DECISIONS.md` |
-| T3.15 avcs-dev | не начата | | | |
+| T3.15 avcs-dev | готова | 2026-12-16 | см. `git log` (`T3.15: ...`) | `call`, `gen-project`, `mutate`, `bench clone/commit/status/sync/lock`, `soak`, `task bench`. Один сид — одинаковое дерево; `bench` печатает JSON; `soak` проверен на 2 клиентах. Уточнения — в `DECISIONS.md` |
 | **G3** Контрольная точка агента | не начата | | | |
 | T4.1 Каркас Desktop | не начата | | | |
 | T4.2 Подключение | не начата | | | |

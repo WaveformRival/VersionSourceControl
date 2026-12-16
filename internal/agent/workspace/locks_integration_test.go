@@ -125,7 +125,7 @@ func TestA6A7Locks(t *testing.T) {
 	b.waitFor(commit)
 	b.eventually(villa, func(f rpcproto.FileStatus) bool { return f.Lock == nil })
 	require.Equal(t, rpcproto.RemoteOutdated, b.status(villa).Remote)
-	b.overwrite(villa, "map") // revert comes with T3.12
+	b.revert(nil, false, villa)
 	require.Empty(t, b.sync().Failed)
 	require.Equal(t, "A", b.content(villa))
 	_, err = b.acquire(villa)

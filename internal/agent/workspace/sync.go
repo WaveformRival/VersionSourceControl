@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"time"
@@ -256,14 +255,7 @@ func (s *syncRun) fail(path, code, message string) {
 }
 
 // failDisk reports a failure to change a file of the working copy.
-func (s *syncRun) failDisk(path string, err error) {
-	if inUse(err) {
-		s.fail(path, rpcproto.CodeFileInUse, "Файл занят другой программой")
-		return
-	}
-	s.w.o.Logger.Warn("change a file", "path", path, "error", err)
-	s.fail(path, rpcproto.CodeInternal, "Не удалось изменить файл")
-}
+func (s *syncRun) failDisk(path string, err error) { s.w.failDisk(path, err, s.fail) }
 
 // settle records a decision that needs no data.
 func (s *syncRun) settle(it syncItem, d syncDecision) {
@@ -360,26 +352,10 @@ func (s *syncRun) delete(ctx context.Context, it syncItem) {
 	if !ok {
 		return
 	}
-	abs := paths.ToOS(s.w.root, it.path)
-	err = retryInUse(ctx, func() error {
-		if err := makeWritable(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if err := os.Remove(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
+	if err := removeFile(ctx, s.w.root, it.path); err != nil {
 		s.failDisk(it.path, err)
 		s.w.applyReadOnly([]string{it.key}, s.userID)
 		return
-	}
-	// The folders that became empty go too; .avcs and the root stay.
-	for dir := filepath.Dir(abs); len(dir) > len(s.w.root) && inside(s.w.root, dir); dir = filepath.Dir(dir) {
-		if os.Remove(dir) != nil {
-			break // not empty
-		}
 	}
 	s.w.Update(func(tx *Tx) {
 		tx.PutFile(FileRec{Path: it.path, Conflict: it.rec.Conflict})
@@ -402,25 +378,10 @@ func (s *syncRun) install(ctx context.Context, it syncItem, tmp string) {
 	if !ok {
 		return
 	}
-	abs := paths.ToOS(s.w.root, it.path)
-	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
-		s.failDisk(it.path, err)
-		return
-	}
-	err = retryInUse(ctx, func() error {
-		if err := makeWritable(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return replaceFile(tmp, abs)
-	})
+	info, err := placeFile(ctx, s.w.root, it.path, tmp)
 	if err != nil {
 		s.failDisk(it.path, err)
 		s.w.applyReadOnly([]string{it.key}, s.userID)
-		return
-	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		s.failDisk(it.path, err)
 		return
 	}
 	blob, size := it.target.Blob, info.Size()

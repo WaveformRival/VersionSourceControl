@@ -198,25 +198,31 @@ func (r *Registry) ReleaseLocks(ctx context.Context, p rpcproto.LocksReleasePara
 		return res, err
 	}
 	// 2–3. The server, then the cache and the attribute.
-	w.lockMu.Lock()
-	err = c.JSON(ctx, serverclient.Request{
-		Method: http.MethodPost, Path: "/api/v1/repos/" + url.PathEscape(w.Meta().Repo) + "/locks/release",
-		Body: api.ReleaseLocksRequest{Paths: list, Force: p.ForceOthers}, Idempotent: true,
-	}, &res)
-	var keys []string
-	if err == nil {
-		keys = w.dropLocks(res.Released)
-	}
-	w.lockMu.Unlock()
-	if err != nil {
+	if res, err = w.releaseLocks(ctx, c, list, p.ForceOthers); err != nil {
 		return res, err
 	}
+	var keys []string
 	// The paths that had no lock are included: their attribute may be stale.
 	for _, path := range list {
 		keys = append(keys, paths.PathKey(path))
 	}
 	w.applyReadOnly(keys, userID)
 	r.changed(ctx, p.WorkspaceID, list, rpcproto.ReasonLocks)
+	return res, nil
+}
+
+// releaseLocks releases the locks on the server and in the cache.
+func (w *Workspace) releaseLocks(ctx context.Context, c *serverclient.Client, list []string, force bool) (api.ReleaseLocksResponse, error) {
+	res := api.ReleaseLocksResponse{Released: api.List[string]{}, NotOwned: api.List[string]{}}
+	w.lockMu.Lock() // no reload of the locks in between
+	defer w.lockMu.Unlock()
+	if err := c.JSON(ctx, serverclient.Request{
+		Method: http.MethodPost, Path: "/api/v1/repos/" + url.PathEscape(w.Meta().Repo) + "/locks/release",
+		Body: api.ReleaseLocksRequest{Paths: list, Force: force}, Idempotent: true,
+	}, &res); err != nil {
+		return res, err
+	}
+	w.dropLocks(res.Released)
 	return res, nil
 }
 

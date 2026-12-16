@@ -125,6 +125,37 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return r.ReleaseLocks(c.Context, p)
 	})
+	s.Handle(rpcproto.MethodChangesRevert, func(c *rpc.Call) (any, error) {
+		var p rpcproto.RevertParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		opID, progress := p.OpID, func(rpcproto.Progress) {}
+		if c.Op != nil {
+			opID, progress = c.Op.ID, c.Op.Report
+		}
+		return r.Revert(c.Context, p, opID, progress)
+	})
+	for method, exclude := range map[string]bool{rpcproto.MethodChangesExclude: true, rpcproto.MethodChangesInclude: false} {
+		s.Handle(method, func(c *rpc.Call) (any, error) {
+			var p rpcproto.PathsParams
+			if err := c.Params(&p); err != nil {
+				return nil, err
+			}
+			return rpcproto.Empty{}, r.Exclude(c.Context, p, exclude)
+		})
+	}
+	s.Handle(rpcproto.MethodConflictsResolve, func(c *rpc.Call) (any, error) {
+		var p rpcproto.ResolveParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		opID, progress := p.OpID, func(rpcproto.Progress) {}
+		if c.Op != nil {
+			opID, progress = c.Op.ID, c.Op.Report
+		}
+		return r.Resolve(c.Context, p, opID, progress)
+	})
 	s.Handle(rpcproto.MethodWorkspaceRemove, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceRemoveParams
 		if err := c.Params(&p); err != nil {

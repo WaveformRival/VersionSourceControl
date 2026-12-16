@@ -61,7 +61,7 @@ async function receive(id: string, paths?: string[]): Promise<boolean> {
     update(id, () => ({ failure }))
   }
   if (result.conflicts.length > 0) {
-    // The dialog of conflicts is the task T4.8; they are listed on the tab.
+    // The tab lists them; «Разрешить…» there opens the dialog.
     toast.warning(t('changes.gotConflicts', { count: result.conflicts.length }), {
       duration: 15_000,
       action: {
@@ -98,7 +98,7 @@ async function commit(id: string, paths: string[], files: FileStatus[]) {
 }
 
 /** Runs one operation of the tab at a time. */
-async function exclusive(id: string, run: () => Promise<void>) {
+export async function exclusive(id: string, run: () => Promise<void>) {
   if (store().drafts[id]?.running) return
   update(id, () => ({ running: true, failure: null }))
   try {

@@ -11,6 +11,7 @@ import { ChangesList } from '../components/changes/ChangesList'
 import { CommitPanel } from '../components/changes/CommitPanel'
 import { RevertDialog } from '../components/changes/RevertDialog'
 import { ConfirmDialog, PathList } from '../components/ConfirmDialog'
+import { ConflictDialog } from '../components/conflicts/ConflictDialog'
 import { Button } from '../components/ui/button'
 import { inputClass } from '../components/ui/field'
 import { cn } from '../lib/utils'
@@ -28,6 +29,9 @@ export function Changes({ workspace }: { workspace: WorkspaceInfo }) {
   const [search, setSearch] = useState('')
   const [reverting, setReverting] = useState<FileStatus[] | null>(null)
   const [unlocking, setUnlocking] = useState<string[] | null>(null)
+
+  const [resolving, setResolving] = useState<string | null>(null)
+  const closeResolving = useCallback(() => setResolving(null), [])
 
   const changes = query.data?.changes ?? none
   const excluded = query.data?.excluded ?? none
@@ -122,6 +126,7 @@ export function Changes({ workspace }: { workspace: WorkspaceInfo }) {
           targets={targets}
           onRevert={setReverting}
           onUnlockModified={setUnlocking}
+          onResolve={setResolving}
         />
       )}
       <CommitPanel
@@ -132,6 +137,15 @@ export function Changes({ workspace }: { workspace: WorkspaceInfo }) {
       />
       {reverting && (
         <RevertDialog workspaceId={id} files={reverting} onClose={() => setReverting(null)} />
+      )}
+      {resolving !== null && (
+        <ConflictDialog
+          workspaceId={id}
+          files={conflicts}
+          first={resolving}
+          busy={draft.running || workspace.busy_op !== null}
+          onClose={closeResolving}
+        />
       )}
       {unlocking && (
         <ConfirmDialog

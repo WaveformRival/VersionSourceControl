@@ -22,6 +22,7 @@ interface Handlers {
   targets: (file: FileStatus) => FileStatus[]
   onRevert: (files: FileStatus[]) => void
   onUnlockModified: (paths: string[]) => void
+  onResolve: (path: string) => void
 }
 
 // forwardRef is not needed: a ref is a prop of a component since React 19, and
@@ -30,11 +31,13 @@ function FileRow({
   row,
   checked,
   workspaceId,
+  onResolve,
   ...props
 }: ComponentProps<'div'> & {
   row: Extract<Row, { kind: 'file' }>
   checked: boolean
   workspaceId: string
+  onResolve: (path: string) => void
 }) {
   const { t } = useTranslation()
   const select = useChangesStore((s) => s.select)
@@ -74,8 +77,7 @@ function FileRow({
         {formatBytes(file.size)}
       </span>
       {row.section === 'conflicts' && (
-        // The dialog of conflicts is the task T4.8.
-        <Button variant="outline" size="sm" disabled title={t('common.later')}>
+        <Button variant="outline" size="sm" onClick={() => onResolve(file.path)}>
           {t('changes.resolve')}
         </Button>
       )}
@@ -90,6 +92,7 @@ const FileItem = memo(function FileItem({
   targets,
   onRevert,
   onUnlockModified,
+  onResolve,
 }: Handlers & { row: Extract<Row, { kind: 'file' }>; checked: boolean }) {
   return (
     <FileMenu
@@ -99,7 +102,7 @@ const FileItem = memo(function FileItem({
       onRevert={onRevert}
       onUnlockModified={onUnlockModified}
     >
-      <FileRow row={row} checked={checked} workspaceId={workspaceId} />
+      <FileRow row={row} checked={checked} workspaceId={workspaceId} onResolve={onResolve} />
     </FileMenu>
   )
 })

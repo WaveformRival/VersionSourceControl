@@ -61,6 +61,21 @@ func (s *SystemService) OpenFile(path string) error {
 	return nil
 }
 
+// CopyAside copies the file next to itself as "<name>.mine<ext>" and returns the
+// path of the copy: the own version of a conflict, kept before the one of the
+// server replaces it (05 §9).
+func (s *SystemService) CopyAside(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", errNotAbsolute
+	}
+	dest, err := copyAside(filepath.Clean(path))
+	if err != nil {
+		s.log.Warn("cannot copy a file aside", "path", path, "error", err)
+		return "", fmt.Errorf("не удалось сохранить копию: %w", err)
+	}
+	return dest, nil
+}
+
 // OpenLog opens the log of the agent, or the folder of the logs while there is none.
 func (s *SystemService) OpenLog() error {
 	if err := shellOpen(filepath.Join(s.logDir, "agent.log")); err == nil {

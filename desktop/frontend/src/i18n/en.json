@@ -213,6 +213,19 @@
     "elsewhere": "Locked by you on another PC ({{host}})",
     "other": "Locked by {{name}} ({{host}})"
   },
+  "resolve": {
+    "title_one": "Conflict: {{count}} file",
+    "title_other": "Conflicts: {{count}} files",
+    "mineVersion": "Yours",
+    "serverVersion": "On the server",
+    "deleted": "deleted",
+    "mine": "Keep my version",
+    "theirs": "Take the server version",
+    "copy": "Keep a copy of mine and take the server one",
+    "binary": "Binary files (.uasset, .umap) cannot be merged automatically. To avoid this, lock files before editing them",
+    "copied": "Your copy is saved: {{path}}",
+    "failed": "The conflict is not resolved"
+  },
   "conflict": {
     "both_modified": "changed here and on the server",
     "modified_vs_deleted": "changed here, deleted on the server",

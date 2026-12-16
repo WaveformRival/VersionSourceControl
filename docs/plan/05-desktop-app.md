@@ -31,7 +31,7 @@ desktop/
 - При старте: `agentclient.Ensure(ctx)`. Если в `%LOCALAPPDATA%\AVCS\agent-endpoint.json` нет живого pipe, запустить `<InstallDir>\avcs-agent.exe` (без окна, отсоединённо) и ждать pipe до 10 секунд. Не дождались — экран ошибки «Не удалось запустить агент AVCS» с кнопками «Повторить» и «Открыть журнал».
 - Мост событий: отдельная горутина держит соединение `events.subscribe` и пересылает каждое событие во фронтенд как Wails-событие `agent:event` с телом `{event, data}`. При разрыве она переподключается раз в секунду и отправляет `agent:reconnected`.
 
-**SystemService**: `OpenInExplorer(path)` (`explorer.exe /select,"<path>"`), `OpenFile(path)` (ShellExecute `open`), `PickFolder(title)`, `PickSaveFile(defaultName)`, `OpenLog()` (журнал агента для экрана ошибки запуска), `AppInfo()` → `{desktop_version, agent_version}`.
+**SystemService**: `OpenInExplorer(path)` (`explorer.exe /select,"<path>"`), `OpenFile(path)` (ShellExecute `open`), `PickFolder(title)`, `PickSaveFile(defaultName)`, `CopyAside(path)` → путь копии (§9), `OpenLog()` (журнал агента для экрана ошибки запуска), `AppInfo()` → `{desktop_version, agent_version}`.
 
 **UEPluginService**: §11.
 
@@ -134,7 +134,7 @@ desktop/
 Для каждого файла показываются объяснение вида конфликта по-русски, версии «Ваша» (локальная, размер) и «На сервере» (`#N`, автор) и кнопки:
 - «Оставить мою версию» → `conflicts.resolve mine`;
 - «Взять версию с сервера» → `theirs`;
-- «Сохранить мою копию рядом и взять серверную»: скопировать файл в `<имя>.mine<ext>`, затем `theirs`;
+- «Сохранить мою копию рядом и взять серверную»: скопировать файл в `<имя>.mine<ext>` (`SystemService.CopyAside`; занятое имя не перезаписывается, берётся `<имя>.mine2<ext>` и так далее), затем `theirs`. Если файла у вас нет (`deleted_vs_modified`), кнопки нет;
 - для текстовых файлов в фазе 6 — «Объединить…».
 Для бинарных файлов есть пояснение: «Бинарные файлы (.uasset, .umap) нельзя объединить автоматически. Чтобы такого не было, блокируйте файлы перед правкой».
 

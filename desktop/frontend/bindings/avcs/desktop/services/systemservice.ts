@@ -22,6 +22,15 @@ export function AppInfo(): $CancellablePromise<$models.AppInfo> {
 }
 
 /**
+ * CopyAside copies the file next to itself as "<name>.mine<ext>" and returns the
+ * path of the copy: the own version of a conflict, kept before the one of the
+ * server replaces it (05 §9).
+ */
+export function CopyAside(path: string): $CancellablePromise<string> {
+    return $Call.ByID(4186775879, path);
+}
+
+/**
  * OpenFile opens the file with the program of its type.
  */
 export function OpenFile(path: string): $CancellablePromise<void> {

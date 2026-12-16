@@ -25,6 +25,20 @@ func selectInExplorer(path string) error {
 	return cmd.Process.Release()
 }
 
+// moveNew renames a file and fails with fs.ErrExist when the new name is taken,
+// which os.Rename would replace.
+func moveNew(oldPath, newPath string) error {
+	from, err := windows.UTF16PtrFromString(oldPath)
+	if err != nil {
+		return err
+	}
+	to, err := windows.UTF16PtrFromString(newPath)
+	if err != nil {
+		return err
+	}
+	return windows.MoveFileEx(from, to, windows.MOVEFILE_WRITE_THROUGH)
+}
+
 func shellOpen(path string) error {
 	verb, err := windows.UTF16PtrFromString("open")
 	if err != nil {

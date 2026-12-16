@@ -334,3 +334,10 @@
 - **Docker:** образ содержит `/data/avcs-server.toml` (`deploy/docker/avcs-server.toml`: `data_dir = "/data"`), поэтому `docker compose run --rm avcs init --config /data/avcs-server.toml` работает на пустом томе; том наследует владельца `65532` из образа. Добавлены `deploy/avcs-server.example.toml`, `.dockerignore`, `task build:docker`, `docs/user/admin-guide.md` (установка, бэкап, восстановление).
 - **Ручные КП** (`install`/`start` после перезагрузки на Windows VM, `docker compose up`) на этой машине не выполнены: нет VM и Docker. `run`, `backup` и `/healthz` проверены вручную на Windows-бинарнике.
 Затронутые файлы плана: нет.
+
+### 2026-12-16 — G2: тест S25 и цель `test:large`
+Контекст: `08` §1 и §3 (S25), `09` G2. Контракты не менялись.
+- В T2.1–T2.10 теста S25 и цели `task test:large` не было: добавлены на контрольной точке (`cmd/avcs-server/large_test.go`, тег `large`, `peak_*_large_test.go`).
+- Тест собирает настоящий `avcs-server`, запускает `run` отдельным процессом (tls none) и ходит по HTTP как клиент. Пиковая память берётся у ОС (Windows: `PeakWorkingSetSize`, Linux: `VmHWM`), а не по куче Go в процессе теста: измеряется именно процесс сервера.
+- Поток — ChaCha8 с фиксированным зерном: несжимаемые данные, худший случай для сервера. Чанки делит `pkg/core/chunker`, скачивание идёт по манифесту сервера, а хеш потока сверяется с хешем blob.
+Затронутые файлы плана: нет.

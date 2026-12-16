@@ -37,6 +37,11 @@ tasks:
     cmds:
       - go test -tags integration ./...
 
+  test:large:
+    desc: 'Run the heavy tests (tag large; S25, a blob of 3 GiB; run by hand before a release)'
+    cmds:
+      - go test -tags large -run 'S25' -count=1 -timeout 60m -v ./cmd/avcs-server/
+
   build:server:
     desc: Build avcs-server for Windows and Linux into dist/
     cmds:

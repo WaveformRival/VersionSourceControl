@@ -22,7 +22,7 @@ export function reportError(error: unknown) {
 }
 
 /** An error that names files is shown with their list, others as a toast. */
-function showFailure(id: string, error: unknown, files: FileStatus[], retry?: () => void) {
+export function showFailure(id: string, error: unknown, files: FileStatus[], retry?: () => void) {
   const failed = toAgentError(error)
   const lines = failureLines(failed, files)
   if (lines.length === 0) reportError(failed)

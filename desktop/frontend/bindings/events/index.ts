@@ -18,3 +18,8 @@ export const AgentEvent = "agent:event";
  */
 export const AgentReconnected = "agent:reconnected";
 
+/**
+ * Name of the custom event "desktop:open-workspace".
+ */
+export const DesktopOpenWorkspace = "desktop:open-workspace";
+

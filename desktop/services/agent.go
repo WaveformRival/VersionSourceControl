@@ -172,6 +172,25 @@ func (s *AgentService) open(ctx context.Context) (*agentclient.Client, rpcproto.
 	return client, hello, nil
 }
 
+// callRunning calls a method of the agent that already runs; it never starts
+// one. It serves the tray, which must not bring back a stopped agent.
+func (s *AgentService) callRunning(ctx context.Context, method string, params, result any) error {
+	pipe := s.currentPipe()
+	if pipe == "" {
+		return errors.New("the agent was not started yet")
+	}
+	client, err := s.deps.Dial(ctx, pipe)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }() // the answer is already read, a close error changes nothing
+	hello := rpcproto.HelloParams{Client: rpcproto.ClientDesktop, ClientVersion: brand.Version}
+	if err := client.Call(ctx, rpcproto.MethodAgentHello, hello, nil, nil); err != nil {
+		return fmt.Errorf("agent.hello: %w", err)
+	}
+	return client.Call(ctx, method, params, result, nil)
+}
+
 // agentVersion returns the version of the running agent.
 func (s *AgentService) agentVersion(ctx context.Context) (string, error) {
 	client, hello, err := s.open(ctx)

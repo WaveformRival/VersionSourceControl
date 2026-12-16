@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as main$0 from "../../../../../avcs/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as services$0 from "../../../../../avcs/desktop/services/models.js";
 
 declare module "@wailsio/runtime" {
@@ -14,6 +17,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "agent:event": services$0.AgentEvent;
             "agent:reconnected": void;
+            "desktop:open-workspace": main$0.openWorkspace;
         }
     }
 }

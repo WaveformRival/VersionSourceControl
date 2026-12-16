@@ -11,6 +11,7 @@ require (
 )
 
 require (
+	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/coder/websocket v1.8.16 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect

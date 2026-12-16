@@ -26,7 +26,12 @@ function useAgentEvents() {
     })
     const offEvent = Events.On('agent:event', (e) => handler.event(e.data.event, e.data.data))
     const offReconnected = Events.On('agent:reconnected', () => handler.reconnected())
+    // A clicked notification of Windows (05 §10).
+    const offOpen = Events.On('desktop:open-workspace', (e) =>
+      useRouter.getState().go({ page: 'workspace', id: e.data.workspace_id, tab: 'changes' }),
+    )
     return () => {
+      offOpen()
       offEvent()
       offReconnected()
     }

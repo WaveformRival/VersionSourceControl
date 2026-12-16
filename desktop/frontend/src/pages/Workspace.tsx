@@ -9,6 +9,7 @@ import { errorText, toAgentError } from '../api/errors'
 import { useWorkspaces } from '../api/hooks'
 import type { WorkspaceInfo } from '../api/types'
 import { receiveFiles } from '../changes/actions'
+import { BranchPicker } from '../components/branches/BranchPicker'
 import { FailureDialog } from '../components/changes/FailureDialog'
 import { RemoveWorkspaceDialog } from '../components/RemoveWorkspaceDialog'
 import { Button } from '../components/ui/button'
@@ -65,9 +66,7 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
       >
         <FolderOpen />
       </Button>
-      <span className="text-zinc-500">
-        {t('workspace.branch')}: <b>{w.branch}</b>
-      </span>
+      <BranchPicker workspace={w} busy={busy} />
       <Button variant="outline" size="sm" onClick={refresh}>
         <RefreshCw className={cn(w.scan_state === 'scanning' && 'animate-spin')} />
         {t('workspace.refresh')}

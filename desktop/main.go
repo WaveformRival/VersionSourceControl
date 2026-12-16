@@ -2,13 +2,18 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"embed"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"avcs/desktop/services"
@@ -27,6 +32,7 @@ func init() {
 	// The registered events are typed in the generated bindings.
 	application.RegisterEvent[services.AgentEvent](services.EventAgent)
 	application.RegisterEvent[application.Void](services.EventReconnected)
+	application.RegisterEvent[openWorkspace](eventOpenWorkspace)
 }
 
 func main() {
@@ -37,22 +43,28 @@ func main() {
 }
 
 func run() error {
-	logDir, err := logDirectory()
+	dataDir, err := dataDirectory()
 	if err != nil {
 		return err
 	}
+	logDir := filepath.Join(dataDir, "logs")
 	logFile := &lumberjack.Logger{Filename: filepath.Join(logDir, "desktop.log"), MaxSize: 10, MaxBackups: 3}
 	defer func() { _ = logFile.Close() }() // the process ends, there is nobody to tell
 	// Info and above only: at Debug Wails logs the arguments of every call of
 	// the frontend, a password among them.
 	log := slog.New(slog.NewJSONHandler(logFile, &slog.HandlerOptions{Level: slog.LevelInfo})).With("component", "desktop")
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	var app *application.App
 	var window *application.WebviewWindow
+	var tray *services.Tray
 	agent := services.NewAgentService(services.AgentDeps{
 		Ensure: agentclient.Ensure,
 		Dial:   agentclient.Dial,
 		Emit: func(name string, data any) {
+			tray.Observe(name, data)
 			if data == nil {
 				app.Event.Emit(name)
 				return
@@ -63,19 +75,21 @@ func run() error {
 	})
 	system := services.NewSystemService(dialogs{app: func() *application.App { return app }}, agent, logDir, log)
 
+	notes := &notifier{service: notifications.New(), log: log}
+
 	app = application.New(application.Options{
 		Name:     "AVCS",
 		Logger:   log,
 		LogLevel: slog.LevelInfo,
-		Services: []application.Service{application.NewService(agent), application.NewService(system)},
-		Assets:   application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
+		Services: []application.Service{
+			application.NewService(agent), application.NewService(system), application.NewService(notes),
+		},
+		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: singleInstanceID,
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 				if window != nil {
-					window.Restore()
-					window.Show()
-					window.Focus()
+					showWindow(window)
 				}
 			},
 		},
@@ -86,21 +100,56 @@ func run() error {
 		URL: "/",
 	})
 
+	// «Выход» must not be turned into hiding by the hook of the closing window.
+	var quitting atomic.Bool
+	quit := func() {
+		quitting.Store(true)
+		app.Quit()
+	}
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		settings, err := services.ReadUISettings(filepath.Join(dataDir, "desktop.json"))
+		if err != nil {
+			log.Warn("cannot read the settings", "error", err)
+		}
+		// A window that is not kept closes, and with the last window the
+		// application ends.
+		if quitting.Load() || !settings.MinimizeToTray {
+			return
+		}
+		window.Hide()
+		event.Cancel()
+	})
+
+	setState, err := addTray(ctx, app, window, func() *services.Tray { return tray }, quit, log)
+	if err != nil {
+		return err
+	}
+	tray = services.NewTray(services.TrayDeps{
+		Agent:    agent,
+		SetState: setState,
+		Notify:   func(n rpcproto.Notification) { notes.show(rand.Text(), n) },
+		Log:      log,
+	})
+	notes.service.OnNotificationResponse(openFromNotification(app, window, log))
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go tray.Run(ctx)
+	})
+
 	log.Info("started", "version", brand.Version)
 	return app.Run()
 }
 
-// logDirectory is the folder of the logs of the client (07: next to the logs of the agent).
-func logDirectory() (string, error) {
-	home := os.Getenv(rpcproto.EnvAgentHome)
-	if home == "" {
-		local := os.Getenv("LOCALAPPDATA")
-		if local == "" {
-			return "", fmt.Errorf("LOCALAPPDATA is not set")
-		}
-		home = filepath.Join(local, brand.ClientDataDirName)
+// dataDirectory is the folder of the client: desktop.json and, next to the
+// logs of the agent, the log (07).
+func dataDirectory() (string, error) {
+	if home := os.Getenv(rpcproto.EnvAgentHome); home != "" {
+		return home, nil
 	}
-	return filepath.Join(home, "logs"), nil
+	local := os.Getenv("LOCALAPPDATA")
+	if local == "" {
+		return "", fmt.Errorf("LOCALAPPDATA is not set")
+	}
+	return filepath.Join(local, brand.ClientDataDirName), nil
 }
 
 // dialogs are the file dialogs of Wails.

@@ -40,6 +40,15 @@
     "offline": "No connection to the server. Local changes are tracked, sending and receiving are not available",
     "receive": "Get"
   },
+  "branches": {
+    "label": "Branch",
+    "new": "New branch",
+    "name": "Branch name",
+    "from": "From commit (empty for the current head)",
+    "switch": "Switch to it",
+    "create": "Create",
+    "badCommit": "A commit number is needed"
+  },
   "tabs": {
     "changes": "Changes",
     "incoming": "Incoming",

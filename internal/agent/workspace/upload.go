@@ -32,8 +32,11 @@ const (
 	// largeFile: files above it are read twice instead of being held in memory.
 	largeFile = 64 << 20
 	// groupBytes and groupFiles limit the small files that are uploaded together.
-	groupBytes = 64 << 20
-	groupFiles = 500
+	// Two groups are in memory at once: one is sent while the next one is read.
+	groupBytes = 32 << 20
+	groupFiles = 1000
+	// readers is how many small files are read at once.
+	readers = 8
 	// singleChunk: chunks with more stored bytes are sent one by one.
 	singleChunk = 1 << 20
 	uploadBatch = 16 << 20
@@ -110,22 +113,9 @@ func (u *uploader) run(ctx context.Context, files []*upFile) (dedup int64, err e
 		u.bytes += f.size
 	}
 
-	var read int64 // the size of what was uploaded, as it turned out
-	for len(small) > 0 {
-		n, size := 0, int64(0)
-		for n < len(small) && n < groupFiles && (n == 0 || size+small[n].size <= groupBytes) {
-			size += small[n].size
-			n++
-		}
-		group := small[:n]
-		small = small[n:]
-		if err := u.retryMissing(ctx, func() error { return u.group(ctx, group) }); err != nil {
-			return 0, err
-		}
-		for _, f := range group {
-			read += f.size
-		}
-		u.report(group[n-1].path, n, size)
+	read, err := u.groups(ctx, small) // the size of what was uploaded, as it turned out
+	if err != nil {
+		return 0, err
 	}
 	for _, f := range large {
 		size := f.size
@@ -220,57 +210,154 @@ func (u *uploader) readError(f *upFile, err error) error {
 	return fmt.Errorf("read %s: %w", f.path, err)
 }
 
-// group uploads small files together: their chunks are asked about at once and
-// their blobs registered in one request.
-func (u *uploader) group(ctx context.Context, files []*upFile) error {
-	chunks := map[hash.Hash][]byte{}
-	asIs := map[hash.Hash]bool{}
-	var hashes, order []hash.Hash
-	blobs := map[hash.Hash]api.Blob{}
-	for _, f := range files {
-		var data []byte
-		var list []fileChunk
-		for {
-			list = list[:0]
-			err := u.split(ctx, f, func() (io.ReadCloser, error) {
-				b, err := os.ReadFile(f.abs) //nolint:gosec // G304: a file of the working copy
-				data = b
-				return io.NopCloser(bytes.NewReader(b)), err
-			}, func(c chunker.Chunk, _ []byte) error {
-				list = append(list, fileChunk{hash: c.Hash, offset: c.Offset, size: c.Size})
-				return nil
-			})
-			if errors.Is(err, errReadAgain) {
-				continue
+// group is the small files that are uploaded together, read into memory.
+type group struct {
+	files  []*upFile
+	size   int64 // as the files were scanned
+	chunks map[hash.Hash][]byte
+	asIs   map[hash.Hash]bool
+	hashes []hash.Hash // of chunks, in the order of the files
+	blobs  []api.Blob
+	err    error // of the reading
+}
+
+// groups uploads the small files, group after group: while one is sent, the
+// next one is read. It returns the size of the content of the files.
+func (u *uploader) groups(ctx context.Context, files []*upFile) (read int64, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	ready := make(chan *group)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer close(ready)
+		for len(files) > 0 {
+			n, size := 0, int64(0)
+			for n < len(files) && n < groupFiles && (n == 0 || size+files[n].size <= groupBytes) {
+				size += files[n].size
+				n++
 			}
-			if err != nil {
-				return err
+			g := u.read(ctx, files[:n])
+			g.size = size
+			files = files[n:]
+			select {
+			case ready <- g:
+			case <-ctx.Done():
+				return
 			}
-			break
+			if g.err != nil {
+				return
+			}
+		}
+	}()
+	defer func() { // the reader ends before the caller goes on
+		cancel()
+		<-done
+	}()
+
+	for g := range ready {
+		if g.err != nil {
+			return read, g.err
+		}
+		current := g
+		if err := u.retryMissing(ctx, func() error {
+			if current == nil { // the server lost a chunk: read the group again
+				if current = u.read(ctx, g.files); current.err != nil {
+					return current.err
+				}
+			}
+			err := u.send(ctx, current)
+			current = nil
+			return err
+		}); err != nil {
+			return read, err
+		}
+		for _, f := range g.files {
+			read += f.size
+		}
+		u.report(g.files[len(g.files)-1].path, len(g.files), g.size)
+	}
+	return read, ctx.Err()
+}
+
+// readFile is the content of one file and its chunks.
+type readFile struct {
+	data []byte
+	list []fileChunk
+	err  error
+}
+
+func (u *uploader) readOne(ctx context.Context, f *upFile) (out readFile) {
+	for {
+		out.list = out.list[:0]
+		err := u.split(ctx, f, func() (io.ReadCloser, error) {
+			b, err := os.ReadFile(f.abs) //nolint:gosec // G304: a file of the working copy
+			out.data = b
+			return io.NopCloser(bytes.NewReader(b)), err
+		}, func(c chunker.Chunk, _ []byte) error {
+			out.list = append(out.list, fileChunk{hash: c.Hash, offset: c.Offset, size: c.Size})
+			return nil
+		})
+		if !errors.Is(err, errReadAgain) {
+			out.err = err
+			return out
+		}
+	}
+}
+
+// read reads and cuts the files of a group, several at a time. The first
+// failure in the order of the files is the one of the group.
+func (u *uploader) read(ctx context.Context, files []*upFile) *group {
+	g := &group{files: files, chunks: map[hash.Hash][]byte{}, asIs: map[hash.Hash]bool{}}
+	out := make([]readFile, len(files))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(readers, len(files)) {
+		wg.Go(func() {
+			for i := range next {
+				out[i] = u.readOne(ctx, files[i])
+			}
+		})
+	}
+	for i := range files {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	seen := map[hash.Hash]bool{} // of blobs
+	for i, f := range files {
+		if out[i].err != nil {
+			g.err = out[i].err
+			return g
 		}
 		blob := api.Blob{Hash: f.blob, Size: f.size, Chunks: api.List[api.BlobChunk]{}}
-		for _, c := range list {
+		for _, c := range out[i].list {
 			blob.Chunks = append(blob.Chunks, api.BlobChunk{Hash: c.hash, Size: c.size})
-			if _, ok := chunks[c.hash]; !ok {
-				chunks[c.hash] = data[c.offset : c.offset+c.size]
-				hashes = append(hashes, c.hash)
-				asIs[c.hash] = compressedAlready(f.path)
+			if _, ok := g.chunks[c.hash]; !ok {
+				g.chunks[c.hash] = out[i].data[c.offset : c.offset+c.size]
+				g.hashes = append(g.hashes, c.hash)
+				g.asIs[c.hash] = compressedAlready(f.path)
 			}
 		}
-		if _, ok := blobs[f.blob]; !ok {
-			order = append(order, f.blob)
+		if !seen[f.blob] {
+			seen[f.blob] = true
+			g.blobs = append(g.blobs, blob)
 		}
-		blobs[f.blob] = blob
 	}
+	return g
+}
 
-	missing, err := u.missing(ctx, "/chunks/missing", hashes)
+// send uploads a group that was read: its chunks are asked about at once and
+// its blobs registered in one request.
+func (u *uploader) send(ctx context.Context, g *group) error {
+	missing, err := u.missing(ctx, "/chunks/missing", g.hashes)
 	if err != nil {
 		return err
 	}
 	s := u.sender(ctx)
-	for _, h := range hashes {
+	for _, h := range g.hashes {
 		if missing[h] {
-			if err := s.add(h, chunks[h], asIs[h]); err != nil {
+			if err := s.add(h, g.chunks[h], g.asIs[h]); err != nil {
 				break // the first error is returned by wait
 			}
 		}
@@ -278,11 +365,7 @@ func (u *uploader) group(ctx context.Context, files []*upFile) error {
 	if err := s.wait(); err != nil {
 		return err
 	}
-	req := api.RegisterBlobsRequest{}
-	for _, h := range order {
-		req.Blobs = append(req.Blobs, blobs[h])
-	}
-	return u.register(ctx, req, 0)
+	return u.register(ctx, api.RegisterBlobsRequest{Blobs: g.blobs}, 0)
 }
 
 // large uploads one file in two passes: the first one for the hashes, the

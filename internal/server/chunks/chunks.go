@@ -4,6 +4,7 @@
 package chunks
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -39,6 +40,10 @@ const (
 	MaxDownloadBytes = 128 << 20
 
 	stripes = 256
+	// batchWriters is how many chunks of batch-upload are written at once, in all
+	// requests together: each write ends with a flush to the disk, and the disk
+	// serves many of them in the time of one.
+	batchWriters = 32
 )
 
 // Repo names the repository whose chunks are used.
@@ -68,6 +73,7 @@ type Store struct {
 	tmp     string
 	log     *slog.Logger
 	sem     chan struct{}
+	writers chan struct{}       // the slots of batchWriters
 	locks   [stripes]sync.Mutex // one per first byte of the hash: they serialize the rename of one chunk
 }
 
@@ -92,7 +98,7 @@ func New(o Options) (*Store, error) {
 		return nil, fmt.Errorf("create the temporary directory: %w", err)
 	}
 	return &Store{db: o.DB, clk: o.Clock, objects: o.ObjectsDir, tmp: o.TmpDir, log: log.With("component", "chunks"),
-		sem: make(chan struct{}, o.MaxConcurrentUploads)}, nil
+		sem: make(chan struct{}, o.MaxConcurrentUploads), writers: make(chan struct{}, batchWriters)}, nil
 }
 
 // Path returns the file of a chunk. It is built only from the hex hash and the
@@ -255,9 +261,10 @@ func (s *Store) Put(ctx context.Context, repo Repo, h hash.Hash, code, rawSize i
 }
 
 // PutFrames stores the chunks of a stream of frames (03 §9 batch-upload). The
-// frames are checked and written one by one; the rows go in one transaction at
-// the end. A bad frame stops the stream, but the frames before it stay: the
-// operation is idempotent, the client just repeats it.
+// frames are checked as they arrive and written several at a time; the rows go
+// in one transaction at the end. A bad frame or a failed write stops the
+// stream, but the chunks written before stay: the operation is idempotent, the
+// client just repeats it.
 func (s *Store) PutFrames(ctx context.Context, repo Repo, r io.Reader) (*api.BatchUploadResponse, error) {
 	if err := s.acquire(ctx); err != nil {
 		return nil, err
@@ -265,12 +272,12 @@ func (s *Store) PutFrames(ctx context.Context, repo Repo, r io.Reader) (*api.Bat
 	defer s.release()
 	var (
 		fr     = frames.NewReader(r)
-		infos  []Info
+		w      = batchWrite{s: s, repo: repo}
 		seen   = map[hash.Hash]bool{}
 		total  int
 		runErr error
 	)
-	for {
+	for !w.failed() {
 		f, err := fr.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -291,11 +298,14 @@ func (s *Store) PutFrames(ctx context.Context, repo Repo, r io.Reader) (*api.Bat
 			continue
 		}
 		seen[f.Hash] = true
-		if err := s.writeFile(ctx, repo, f.Hash, f.Data); err != nil {
+		if err := w.start(ctx, Info{Hash: f.Hash, RawSize: f.RawSize, StoredSize: len(f.Data), Compression: f.Compression}, f.Data); err != nil {
 			runErr = err
 			break
 		}
-		infos = append(infos, Info{Hash: f.Hash, RawSize: f.RawSize, StoredSize: len(f.Data), Compression: f.Compression})
+	}
+	infos, err := w.wait()
+	if runErr == nil {
+		runErr = err
 	}
 	created, err := s.insert(ctx, repo, infos)
 	if err != nil {
@@ -305,6 +315,52 @@ func (s *Store) PutFrames(ctx context.Context, repo Repo, r io.Reader) (*api.Bat
 		return nil, runErr
 	}
 	return &api.BatchUploadResponse{Created: created, Existed: total - created}, nil
+}
+
+// batchWrite writes the chunks of one batch in parallel.
+type batchWrite struct {
+	s    *Store
+	repo Repo
+	wg   sync.WaitGroup
+
+	mu    sync.Mutex
+	infos []Info // of the chunks that are written
+	err   error  // the first failure
+}
+
+func (w *batchWrite) failed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err != nil
+}
+
+// start writes a chunk when there is a free slot; data is copied, the caller
+// reuses it.
+func (w *batchWrite) start(ctx context.Context, in Info, data []byte) error {
+	select {
+	case w.s.writers <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	stored := bytes.Clone(data)
+	w.wg.Go(func() {
+		defer func() { <-w.s.writers }()
+		err := w.s.writeFile(ctx, w.repo, in.Hash, stored)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		switch {
+		case err == nil:
+			w.infos = append(w.infos, in)
+		case w.err == nil:
+			w.err = err
+		}
+	})
+	return nil
+}
+
+func (w *batchWrite) wait() ([]Info, error) {
+	w.wg.Wait()
+	return w.infos, w.err
 }
 
 // Missing returns the hashes that have no chunk, in the order of the request

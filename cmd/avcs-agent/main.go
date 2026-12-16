@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -28,7 +29,14 @@ const shutdownWait = 15 * time.Second
 // dialTimeout bounds the connection of --shutdown to the pipe.
 const dialTimeout = 5 * time.Second
 
+// gcPercent makes the collector run more often than by default: the model of a
+// large working copy lives in memory, and twice its size is too much (08 §6.3).
+const gcPercent = 50
+
 func main() {
+	if os.Getenv("GOGC") == "" { // a developer may choose another value
+		debug.SetGCPercent(gcPercent)
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

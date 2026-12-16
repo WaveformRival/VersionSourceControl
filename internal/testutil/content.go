@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -98,6 +99,41 @@ func (s *TestServer) putChunk(t *testing.T, repo string, h hash.Hash, code, size
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Less(t, resp.StatusCode, 300, "upload a chunk: %s", data)
+}
+
+// Lock locks a file of main for the administrator from a new working copy.
+func (s *TestServer) Lock(t *testing.T, repo, path, content string) {
+	t.Helper()
+	ws := uuid.NewString()
+	s.RegisterWorkspace(t, repo, ws)
+	base := hash.Sum([]byte(content))
+	s.do(t, s.AdminToken, http.MethodPost, "/api/v1/repos/"+repo+"/locks", api.AcquireLocksRequest{
+		WorkspaceID: ws, Branch: "main", Items: api.List[api.LockItem]{{Path: path, BaseBlob: &base}},
+	}, nil)
+}
+
+// Snapshot returns the blobs of the files of a commit, by path.
+func (s *TestServer) Snapshot(t *testing.T, repo string, commit int64) map[string]hash.Hash {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		s.URL+"/api/v1/repos/"+repo+"/snapshot?commit="+strconv.FormatInt(commit, 10), nil)
+	require.NoError(t, err)
+	req.Header.Set(api.HeaderClient, clientHeader)
+	req.Header.Set("Authorization", "Bearer "+s.AdminToken)
+	resp, err := s.http.Do(req)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	dec := json.NewDecoder(resp.Body)
+	var header api.SnapshotHeader
+	require.NoError(t, dec.Decode(&header))
+	out := map[string]hash.Hash{}
+	for dec.More() {
+		var e api.SnapshotEntry
+		require.NoError(t, dec.Decode(&e))
+		out[e.Path] = e.Blob
+	}
+	return out
 }
 
 // Backup copies the data of the server, which is stopped meanwhile.

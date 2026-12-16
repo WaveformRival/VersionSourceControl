@@ -122,6 +122,8 @@ type Request struct {
 	// Body is encoded as JSON when it is not nil; Raw is sent as it is when Body is nil.
 	Body any
 	Raw  json.RawMessage
+	// Header is set on the request over the defaults (a Content-Type of a Raw body).
+	Header http.Header
 	// Idempotent allows retries; GET and HEAD are always idempotent (04 §8.3).
 	Idempotent bool
 	// NoAuth sends no token (login, server/info).
@@ -252,6 +254,9 @@ func (c *Client) send(ctx context.Context, r Request, body []byte) (*http.Respon
 	if tok := c.cfg.Token(); tok != "" && !r.NoAuth {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
+	for k, v := range r.Header {
+		req.Header[http.CanonicalHeaderKey(k)] = v
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // classified by the caller
@@ -360,6 +365,9 @@ func (c *Client) apiError(r Request, resp *Response) error {
 	}
 	return rpcproto.FromAPI(e)
 }
+
+// Error is the error of an answer of Do that is not a success, as JSON returns it.
+func (c *Client) Error(r Request, resp *Response) error { return c.apiError(r, resp) }
 
 // IsAuthRequired reports whether err means that the server wants a login.
 func IsAuthRequired(err error) bool { return rpcproto.IsCode(err, rpcproto.CodeAuthRequired) }

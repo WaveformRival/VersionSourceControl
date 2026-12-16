@@ -106,8 +106,10 @@ type Workspace struct {
 	dirtyHead  map[string]struct{}
 	clearHead  bool
 	dirtyMeta  bool
-	timer      *time.Timer
-	closed     bool
+	// journalDone are rows of the journal to delete with the next flush.
+	journalDone []int64
+	timer       *time.Timer
+	closed      bool
 
 	// The state of the scanner (under mu) and the one scan at a time.
 	scanning bool
@@ -379,6 +381,10 @@ func (t *Tx) ResetHead() {
 	t.w.clearHead = true
 }
 
+// DropJournal deletes a row of the journal in the transaction that writes the
+// other changes.
+func (t *Tx) DropJournal(id int64) { t.w.journalDone = append(t.w.journalDone, id) }
+
 // SetHeadCommit records the commit the head is current to; nil: unknown.
 func (t *Tx) SetHeadCommit(id *int64) {
 	t.w.meta.HeadCommit = id
@@ -392,7 +398,7 @@ func (t *Tx) SetBranch(branch string) {
 }
 
 func (w *Workspace) dirtyLocked() bool {
-	return len(w.dirtyFiles) > 0 || len(w.dirtyHead) > 0 || w.clearHead || w.dirtyMeta
+	return len(w.dirtyFiles) > 0 || len(w.dirtyHead) > 0 || w.clearHead || w.dirtyMeta || len(w.journalDone) > 0
 }
 
 func (w *Workspace) scheduleLocked() {

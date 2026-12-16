@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	_ "modernc.org/sqlite" // the driver of state.db
 
@@ -275,6 +276,7 @@ type batch struct {
 	head      map[string]*HeadRec // nil value: delete the row
 	clearHead bool
 	meta      *Meta
+	journal   []int64 // rows to delete
 }
 
 // Flush writes the changes to state.db in one transaction. On a failure they
@@ -308,6 +310,7 @@ func (w *Workspace) Flush(ctx context.Context) error {
 	}
 	w.dirtyFiles, w.dirtyHead = map[string]struct{}{}, map[string]struct{}{}
 	w.clearHead, w.dirtyMeta = false, false
+	b.journal, w.journalDone = w.journalDone, nil
 	w.mu.Unlock()
 
 	if err := w.write(ctx, b); err != nil {
@@ -321,6 +324,7 @@ func (w *Workspace) Flush(ctx context.Context) error {
 		}
 		w.clearHead = w.clearHead || b.clearHead
 		w.dirtyMeta = w.dirtyMeta || b.meta != nil
+		w.journalDone = append(w.journalDone, b.journal...)
 		w.scheduleLocked()
 		return fmt.Errorf("write %s: %w", StatePath(w.root), err)
 	}
@@ -368,7 +372,35 @@ func (w *Workspace) write(ctx context.Context, b batch) error {
 			}
 		}
 	}
+	for _, id := range b.journal {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM journal WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+// addJournal records a commit before it is sent (04 §6.3 step 7).
+func (w *Workspace) addJournal(ctx context.Context, data []byte) (int64, error) {
+	res, err := w.db.ExecContext(ctx, `INSERT INTO journal(op, data, created_at) VALUES('commit', ?, ?)`,
+		string(data), w.o.Clock.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return 0, fmt.Errorf("write the journal: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// pendingJournal returns the commit whose outcome is not recorded yet.
+func (w *Workspace) pendingJournal(ctx context.Context) (id int64, data []byte, ok bool, err error) {
+	var text string
+	err = w.db.QueryRowContext(ctx, `SELECT id, data FROM journal ORDER BY id LIMIT 1`).Scan(&id, &text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, false, nil
+	}
+	if err != nil {
+		return 0, nil, false, fmt.Errorf("read the journal: %w", err)
+	}
+	return id, []byte(text), true, nil
 }
 
 func writeFile(ctx context.Context, tx *sql.Tx, key string, f *FileRec) error {

@@ -22,6 +22,7 @@ type FlakyProxy struct {
 	breakAt   int64 // after how many bytes from the server
 	conns     map[net.Conn]struct{}
 	accepted  int
+	upLeft    int64 // bytes the clients may still send; 0: no limit
 	wg        sync.WaitGroup
 }
 
@@ -54,6 +55,29 @@ func (p *FlakyProxy) BreakNext(n int, after int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.breakNext, p.breakAt = n, after
+}
+
+// DisableAfterUpload switches the proxy off once the clients have sent n more
+// bytes; SetEnabled(true) switches it on again.
+func (p *FlakyProxy) DisableAfterUpload(n int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.upLeft = n
+}
+
+// upload counts what a client sends.
+type upload struct{ p *FlakyProxy }
+
+func (u upload) Write(b []byte) (int, error) {
+	u.p.mu.Lock()
+	defer u.p.mu.Unlock()
+	if u.p.upLeft > 0 {
+		if u.p.upLeft -= int64(len(b)); u.p.upLeft <= 0 {
+			u.p.upLeft, u.p.disabled = 0, true
+			u.p.dropLocked()
+		}
+	}
+	return len(b), nil
 }
 
 // SetEnabled switches the proxy: while disabled it drops the open connections and the new ones.
@@ -125,7 +149,7 @@ func (p *FlakyProxy) forward(client net.Conn, limit int64) {
 
 	done := make(chan struct{}, 2)
 	go func() {
-		_, _ = io.Copy(server, client) // a broken side ends the copy
+		_, _ = io.Copy(server, io.TeeReader(client, upload{p})) // a broken side ends the copy
 		done <- struct{}{}
 	}()
 	go func() {

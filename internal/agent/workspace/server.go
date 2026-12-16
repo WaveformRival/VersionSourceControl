@@ -177,7 +177,7 @@ func (r *Registry) update(ctx context.Context, t target, need staleSet, lockPath
 	need = w.stale
 	closed := w.closed
 	w.mu.Unlock()
-	if closed || need == 0 || r.o.Servers == nil {
+	if closed || r.o.Servers == nil {
 		return
 	}
 	log := r.o.Options.Logger.With("workspace", t.id)
@@ -188,6 +188,10 @@ func (r *Registry) update(ctx context.Context, t target, need staleSet, lockPath
 		return
 	}
 	if !c.Authenticated() {
+		return
+	}
+	r.recoverPending(ctx, t, c)
+	if need == 0 {
 		return
 	}
 	done := func(part staleSet) {

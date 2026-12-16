@@ -323,3 +323,14 @@
 - **Статус.** `commit_count` не считает пустой коммит 0; `storage_bytes` и `objects_bytes` — сумма `stored_size` по таблице `chunks`; `db_size_bytes` — файл БД и `-wal`; место на диске — `GetDiskFreeSpaceEx` (Windows) или `statfs`.
 - **Права.** Все маршруты `/admin/*` — только администратор. `GET /admin/jobs?limit=` — от 1 до 100 (по умолчанию 20).
 Затронутые файлы плана: нет.
+
+### 2026-12-16 — T2.10: бэкап, служба, Docker
+Контекст: `07` §3–5, `08` S22. Контракты не менялись. Зависимости `kardianos/service` v1.3.0 и `lumberjack.v2` v2.2.1 — из списка `01` §4.2.
+Решения:
+- **Бэкап** (`admin.Service.Backup`) — исполнитель задачи `backup`, регистрируется в `admin.New` и берёт `backup.dest`. CLI `backup --dest` подменяет `backup.dest` копией конфигурации. Снимок БД: `VACUUM INTO` через пул чтения во временный `avcs-<ts>.db.partial` и rename (прерванный снимок не похож на готовый). Чанки и `tls/` копируются через временный файл и rename с проверкой размера; повторная проверка хешей — это `fsck --deep` (тяжёлый перерасчёт при каждой копии не нужен: чанки неизменяемы). Лишние снимки удаляются по имени (метка времени в имени); `keep < 1` ничего не удаляет.
+- **Назначение внутри `data_dir`** отклоняется (`backup.dest` внутри `data_dir` попал бы в собственную копию и в GC/fsck). Задача завершается ошибкой, а не `400`: проверка делается при выполнении, чтобы одинаково работать из CLI, расписания и API.
+- **`run`** собирает сервер в `cmd/avcs-server/serve.go` (все маршруты, `Hub`, планировщик, `Recover`, `RunCheckpoints` раз в час, graceful stop) и запускается через `kardianos/service`: одним путём и из консоли (Ctrl+C), и из службы. Лог — `<data_dir>/logs/avcs-server.log` (lumberjack 100 МБ × 10) и консоль; отказ консоли у службы не останавливает запись в файл. Отпечаток сертификата пишется в лог при каждом старте.
+- **Служба:** Windows — `AVCSServer` / «AVCS Server»; Linux — юнит `avcs-server` (`avcs-server.service`). `install` в Windows добавляет правило брандмауэра `netsh` для порта из `server.listen`; при ошибке правила команда завершается с ошибкой (служба уже установлена, это говорится в сообщении netsh).
+- **Docker:** образ содержит `/data/avcs-server.toml` (`deploy/docker/avcs-server.toml`: `data_dir = "/data"`), поэтому `docker compose run --rm avcs init --config /data/avcs-server.toml` работает на пустом томе; том наследует владельца `65532` из образа. Добавлены `deploy/avcs-server.example.toml`, `.dockerignore`, `task build:docker`, `docs/user/admin-guide.md` (установка, бэкап, восстановление).
+- **Ручные КП** (`install`/`start` после перезагрузки на Windows VM, `docker compose up`) на этой машине не выполнены: нет VM и Docker. `run`, `backup` и `/healthz` проверены вручную на Windows-бинарнике.
+Затронутые файлы плана: нет.

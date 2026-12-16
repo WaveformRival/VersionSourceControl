@@ -1,0 +1,17 @@
+# First start:
+#   docker compose run --rm avcs init --admin-login admin --config /data/avcs-server.toml
+#   docker compose up -d
+services:
+  avcs:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+    image: avcs-server:latest
+    ports:
+      - "7443:7443"
+    volumes:
+      - avcs-data:/data
+    restart: unless-stopped
+
+volumes:
+  avcs-data:

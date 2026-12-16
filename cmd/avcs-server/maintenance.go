@@ -71,6 +71,24 @@ func (a *app) fsck(inv *invocation, cfg *config.Config) error {
 	})
 }
 
+// backup is the command backup (07 §3, §5): --dest replaces backup.dest.
+func (a *app) backup(inv *invocation, cfg *config.Config) error {
+	c := *cfg
+	if inv.Dest != "" {
+		c.Backup.Dest = inv.Dest
+	}
+	if c.Backup.Dest == "" {
+		return errors.New("не задан каталог резервных копий: укажите --dest или backup.dest")
+	}
+	return a.maintain(&c, func(ctx context.Context, svc *admin.Service) error {
+		j, err := svc.Run(ctx, api.JobBackup, 0)
+		if err != nil {
+			return err
+		}
+		return a.report("Резервное копирование", j)
+	})
+}
+
 // report prints the result of a job and fails when the job did.
 func (a *app) report(title string, j *api.Job) error {
 	var b strings.Builder

@@ -1,0 +1,7 @@
+.git
+dist/
+desktop/
+ueplugin/
+docs/
+**/node_modules
+*.exe

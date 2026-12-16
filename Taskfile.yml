@@ -43,6 +43,11 @@ tasks:
       - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-server.exe ./cmd/avcs-server
       - GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-server-linux-amd64 ./cmd/avcs-server
 
+  build:docker:
+    desc: Build the image avcs-server:<VER>
+    cmds:
+      - docker build -f deploy/docker/Dockerfile --build-arg VERSION={{.VER}} -t avcs-server:{{.VER}} .
+
   build:agent:
     desc: Build avcs-agent (Windows GUI subsystem, no console window) into dist/
     cmds:

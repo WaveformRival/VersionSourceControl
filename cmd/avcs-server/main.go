@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/kardianos/service"
+
 	"avcs/internal/clock"
 	"avcs/internal/server/config"
 	"avcs/pkg/brand"
@@ -33,6 +35,10 @@ type app struct {
 	clock clock.Clock
 	// hostname returns the name of the computer for the certificate (os.Hostname in production).
 	hostname func() (string, error)
+	// runCommand starts an external program (netsh); nil runs the real one.
+	runCommand func(name string, args ...string) (string, error)
+	// serviceControl installs, removes, starts or stops the service; nil is service.Control.
+	serviceControl func(s service.Service, action string) error
 }
 
 func (a *app) now() time.Time {
@@ -118,9 +124,13 @@ func (a *app) execute(inv *invocation, cfg *config.Config) error {
 		return a.gc(cfg)
 	case cmdFsck:
 		return a.fsck(inv, cfg)
+	case cmdBackup:
+		return a.backup(inv, cfg)
+	case cmdRun:
+		return a.runService(cfg, inv)
+	case cmdInstall, cmdUninstall, cmdStart, cmdStop:
+		return a.control(inv)
 	}
-	// run comes with a later task; install, uninstall, start, stop and backup
-	// are stubs of the later phases.
 	return errNotImplemented{command: inv.Command}
 }
 

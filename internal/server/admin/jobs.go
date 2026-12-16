@@ -59,7 +59,7 @@ type Service struct {
 	wg      sync.WaitGroup
 }
 
-// New creates the Service with the runners of gc and fsck (fsck without --deep).
+// New creates the Service with the runners of gc, fsck (without --deep) and backup (to backup.dest).
 func New(o Options) *Service {
 	base := o.BaseContext
 	if base == nil {
@@ -73,6 +73,7 @@ func New(o Options) *Service {
 		version: o.Version, started: o.Clock.Now(), base: base, runners: map[api.JobKind]Runner{}}
 	s.runners[api.JobGC] = s.GC
 	s.runners[api.JobFsck] = func(ctx context.Context) (api.Object, error) { return s.Fsck(ctx, FsckOptions{}) }
+	s.runners[api.JobBackup] = func(ctx context.Context) (api.Object, error) { return s.Backup(ctx, s.cfg.Backup.Dest) }
 	return s
 }
 
@@ -86,7 +87,7 @@ func (s *Service) RunFsck(ctx context.Context, o FsckOptions, userID int64) (*ap
 	return &j, nil
 }
 
-// SetRunner registers the runner of a kind (the backup does it).
+// SetRunner replaces the runner of a kind (tests do it).
 func (s *Service) SetRunner(kind api.JobKind, r Runner) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

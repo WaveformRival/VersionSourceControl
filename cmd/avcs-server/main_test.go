@@ -159,7 +159,6 @@ func TestEveryCommandOfThePlanExists(t *testing.T) {
 }
 
 func TestCommandsThatNeedAConfigReadIt(t *testing.T) {
-	good := writeConfig(t, "")
 	bad := writeConfig(t, "[server]\nlisen = \"x\"\n")
 	for _, c := range commands {
 		if !c.usesConfig || c.name == cmdCertInfo { // cert-info is a real command: see certinfo_test.go
@@ -178,15 +177,6 @@ func TestCommandsThatNeedAConfigReadIt(t *testing.T) {
 			require.Equal(t, 1, r.code)
 			require.Contains(t, r.stderr, "server.lisen")
 			require.Contains(t, r.stderr, "неизвестный ключ")
-			require.NotContains(t, r.stderr, "ещё не реализована", "the config is checked first")
-		})
-		if c.name == cmdInit || c.name == cmdResetPassword || c.name == cmdGC || c.name == cmdFsck {
-			continue // real commands: see setup_test.go and maintenance_test.go (the default data_dir must not be touched by a test)
-		}
-		t.Run(c.name+" with a good config reaches the command", func(t *testing.T) {
-			r := exec(t, "", append(args, "--config", good)...)
-			require.Equal(t, 1, r.code)
-			require.Contains(t, r.stderr, "команда "+`"`+c.name+`"`+" ещё не реализована")
 		})
 	}
 }
@@ -206,23 +196,15 @@ func TestDefaultConfigIsUsedWithoutTheFlag(t *testing.T) {
 	require.Contains(t, r.stderr, "log.level")
 
 	good := writeConfig(t, "")
-	r = exec(t, good, "backup") // a command that is still a stub: gc and fsck would open the default data_dir
-	require.Contains(t, r.stderr, "ещё не реализована")
+	r = exec(t, good, "backup") // fails before it opens the default data_dir: no destination
+	require.Equal(t, 1, r.code)
+	require.Contains(t, r.stderr, "не задан каталог резервных копий")
 }
 
 func TestDefaultConfigPathFailure(t *testing.T) {
 	r := exec(t, "", "gc") // the helper's default path returns an error
 	require.Equal(t, 1, r.code)
 	require.Contains(t, r.stderr, "the default path must not be used")
-}
-
-func TestServiceCommandsDoNotReadTheConfig(t *testing.T) {
-	for _, name := range []string{"uninstall", "start", "stop"} {
-		r := exec(t, "", name) // the default path is an error: it must not be asked
-		require.Equal(t, 1, r.code)
-		require.Contains(t, r.stderr, "ещё не реализована", name)
-		require.NotContains(t, r.stderr, "the default path")
-	}
 }
 
 func TestPasswordIsNotEchoed(t *testing.T) {

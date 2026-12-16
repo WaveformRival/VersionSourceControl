@@ -1,0 +1,39 @@
+# avcs-server.toml: all keys with their default values (docs/plan/07-security-deploy.md §2).
+[server]
+listen             = "0.0.0.0:7443"
+public_url         = "https://vcs.studio.local:7443"   # the address that users type
+name               = "Studio VCS"
+min_client_version = "1.0.0"
+
+[tls]
+mode       = "self-signed"     # self-signed | files | none (none is for tests only)
+cert_file  = ""                # for mode = files (PEM)
+key_file   = ""
+extra_sans = []                # more names and IPs for the self-signed certificate
+
+[storage]
+data_dir = "C:/AVCSData"
+
+[limits]
+max_json_body_mb             = 64
+max_concurrent_chunk_uploads = 64
+
+[security]
+token_ttl_days            = 90
+login_max_failures        = 5
+login_lockout_minutes     = 15
+login_max_failures_per_ip = 20
+
+[gc]
+schedule = "0 3 * * 0"         # cron: minute hour day month weekday; "" is off
+
+[backup]
+dest     = ""                  # directory of the backups; "" is off
+schedule = ""                  # cron
+keep     = 14                  # how many database snapshots to keep
+
+[events]
+retention_days = 7
+
+[log]
+level = "info"                 # debug | info | warn | error

@@ -1,0 +1,13 @@
+# Default configuration of the Docker image. Change public_url to the address of your users
+# and keep data_dir on the volume. All keys: docs/plan/07-security-deploy.md §2.
+[server]
+listen     = "0.0.0.0:7443"
+public_url = "https://vcs.studio.local:7443"
+
+[storage]
+data_dir = "/data"
+
+[backup]
+# Mount a volume to /backup and uncomment to enable the backups.
+# dest     = "/backup"
+# schedule = "0 2 * * *"

@@ -46,3 +46,29 @@ func TestGCNeedsAnInitializedServer(t *testing.T) {
 		require.Contains(t, r.stderr, "сначала выполните init")
 	}
 }
+
+func TestBackupCommand(t *testing.T) {
+	path, _ := certConfig(t, "[tls]\nmode = \"none\"\n[backup]\nkeep = 1\n")
+	require.Equal(t, 0, exec(t, "", cmdInit, "--admin-login", "admin", "--config", path).code)
+
+	r := exec(t, "", cmdBackup, "--config", path)
+	require.Equal(t, 1, r.code)
+	require.Contains(t, r.stderr, "не задан каталог резервных копий")
+
+	dest := filepath.Join(t.TempDir(), "copies")
+	r = exec(t, "", cmdBackup, "--dest", dest, "--config", path)
+	require.Equal(t, 0, r.code, r.stderr)
+	require.Contains(t, r.stdout, "Резервное копирование (задача 1): выполнена")
+	require.Contains(t, r.stdout, "db_file: avcs-")
+	snapshots, err := filepath.Glob(filepath.Join(dest, "db", "avcs-*.db"))
+	require.NoError(t, err)
+	require.Len(t, snapshots, 1)
+}
+
+func TestBackupDestInsideDataDirFails(t *testing.T) {
+	path, cfg := certConfig(t, "[tls]\nmode = \"none\"\n")
+	require.Equal(t, 0, exec(t, "", cmdInit, "--admin-login", "admin", "--config", path).code)
+	r := exec(t, "", cmdBackup, "--dest", filepath.Join(cfg.Storage.DataDir, "copies"), "--config", path)
+	require.Equal(t, 1, r.code)
+	require.Contains(t, r.stderr, "inside the data directory")
+}

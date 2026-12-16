@@ -217,8 +217,10 @@ func TestJobsRules(t *testing.T) {
 	t.Run("kinds", func(t *testing.T) {
 		wantError(t, post(root, "defrag"), apierr.ValidationFailed)
 		wantError(t, post(root, api.JobBackup), apierr.ValidationFailed) // backup.dest is not set
+		e.cfg.Storage.DataDir = t.TempDir()
 		e.cfg.Backup.Dest = filepath.Join(t.TempDir(), "backup")
-		wantError(t, post(root, api.JobBackup), apierr.ValidationFailed) // no runner before T2.10
+		require.Equal(t, 202, post(root, api.JobBackup).StatusCode)
+		e.admin.Wait()
 		e.cfg.Backup.Dest = ""
 	})
 	t.Run("one job at a time", func(t *testing.T) {
@@ -247,7 +249,7 @@ func TestJobsRules(t *testing.T) {
 		r := e.call(t, "GET", "/api/v1/admin/jobs", root, nil)
 		var list api.JobsResponse
 		require.NoError(t, json.Unmarshal(r.body, &list))
-		require.Len(t, list.Jobs, 2)
+		require.Len(t, list.Jobs, 3) // the backup of "kinds", the interrupted one and the gc
 		require.Equal(t, api.JobGC, list.Jobs[0].Kind, "the newest first")
 		require.Equal(t, api.JobFailed, list.Jobs[1].Status)
 		require.Contains(t, list.Jobs[1].Result["error"], "остановкой")

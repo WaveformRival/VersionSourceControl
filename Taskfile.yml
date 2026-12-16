@@ -38,7 +38,7 @@ tasks:
       - go test -tags integration ./...
 
   test:large:
-    desc: 'Run the heavy tests (tag large; S25 and the rescan of 100 000 files; run by hand before a release)'
+    desc: 'Run the heavy tests (tag large; S25, the rescan and status of 100 000 files; run by hand before a release)'
     cmds:
       - go test -tags large -run 'S25' -count=1 -timeout 60m -v ./cmd/avcs-server/
       - go test -tags large -run 'Large' -count=1 -timeout 60m -v ./internal/agent/workspace/

@@ -28,22 +28,22 @@ type env struct {
 	st *store.Store
 }
 
-func newStore(t *testing.T, path string) *store.Store {
+func newStore(t testing.TB, path string) *store.Store {
 	t.Helper()
-	st, err := store.Open(t.Context(), path, clock.Real{})
+	st, err := store.Open(context.Background(), path, clock.Real{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	require.NoError(t, st.EnsureServer(t.Context(), serverURL))
+	require.NoError(t, st.EnsureServer(context.Background(), serverURL))
 	return st
 }
 
 // add makes a working copy and records it in agent.db.
-func add(t *testing.T, st *store.Store, name string) (store.Workspace, *workspace.Workspace) {
+func add(t testing.TB, st *store.Store, name string) (store.Workspace, *workspace.Workspace) {
 	t.Helper()
 	row := store.Workspace{ID: uuid.NewString(), RootPath: filepath.Join(t.TempDir(), name), ServerURL: serverURL, Repo: "villa", Name: name}
-	w, err := workspace.Create(t.Context(), row.RootPath, workspace.Meta{WorkspaceID: row.ID, ServerURL: serverURL, Repo: "villa", Branch: "main"}, workspace.Options{})
+	w, err := workspace.Create(context.Background(), row.RootPath, workspace.Meta{WorkspaceID: row.ID, ServerURL: serverURL, Repo: "villa", Branch: "main"}, workspace.Options{})
 	require.NoError(t, err)
-	require.NoError(t, st.AddWorkspace(t.Context(), row))
+	require.NoError(t, st.AddWorkspace(context.Background(), row))
 	return row, w
 }
 

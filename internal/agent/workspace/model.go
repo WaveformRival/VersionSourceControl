@@ -232,6 +232,7 @@ type Summary struct {
 	EnforceReadonly bool
 	Lockable        []string
 	IncomingCount   int
+	ChangeCount     int
 	NoAccess        bool
 	Scanning        bool
 	LastScanAt      *time.Time
@@ -246,11 +247,13 @@ func (w *Workspace) Summary(userID int64) Summary {
 		NoAccess: w.noAccess, IncomingCount: w.incomingLocked(),
 		Scanning: w.scanning, LastScanAt: w.lastScan, Problems: slices.Clone(w.problems)}
 	for _, f := range w.files {
-		if f.Conflict != nil {
-			s.ConflictCount++
-		}
-		if f.Excluded && f.HaveBlob == nil && f.DiskSize != nil {
+		switch w.localStateLocked(f) {
+		case rpcproto.LocalModified, rpcproto.LocalAdded, rpcproto.LocalDeleted:
+			s.ChangeCount++
+		case rpcproto.LocalExcluded:
 			s.ExcludedCount++
+		case rpcproto.LocalConflicted:
+			s.ConflictCount++
 		}
 	}
 	for _, l := range w.locks {

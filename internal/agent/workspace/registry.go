@@ -422,8 +422,7 @@ func (r *Registry) Find(ctx context.Context, path string) (rpcproto.WorkspaceInf
 	return r.info(ctx, found)
 }
 
-// info builds WorkspaceInfo. The counters of changes and of incoming files are
-// filled by the status (T3.7).
+// info builds WorkspaceInfo.
 func (r *Registry) info(ctx context.Context, it *item) (rpcproto.WorkspaceInfo, error) {
 	row := it.row
 	out := rpcproto.WorkspaceInfo{
@@ -451,7 +450,7 @@ func (r *Registry) info(ctx context.Context, it *item) (rpcproto.WorkspaceInfo, 
 	out.ConflictCount, out.ExcludedCount, out.MyLocksCount = s.ConflictCount, s.ExcludedCount, s.MyLocksCount
 	out.EnforceReadonly = s.EnforceReadonly
 	out.LockablePatterns = append(out.LockablePatterns, s.Lockable...)
-	out.IncomingCount = s.IncomingCount
+	out.IncomingCount, out.ChangeCount = s.IncomingCount, s.ChangeCount
 	if s.NoAccess {
 		out.Connection = rpcproto.ConnNoAccess
 	}

@@ -39,6 +39,27 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return rpcproto.Empty{}, r.Refresh(c.Context, p.WorkspaceID, p.Paths, progress)
 	})
+	s.Handle(rpcproto.MethodStatusGet, func(c *rpc.Call) (any, error) {
+		var p rpcproto.StatusParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.Status(c.Context, p)
+	})
+	s.Handle(rpcproto.MethodChangesList, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceIDParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.Changes(c.Context, p.WorkspaceID)
+	})
+	s.Handle(rpcproto.MethodIncomingList, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceIDParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.Incoming(p.WorkspaceID)
+	})
 	s.Handle(rpcproto.MethodWorkspaceRemove, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceRemoveParams
 		if err := c.Params(&p); err != nil {

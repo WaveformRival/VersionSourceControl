@@ -109,6 +109,18 @@ func TestWorkspaceMethodsOverThePipe(t *testing.T) {
 	require.NoError(t, call(rpcproto.MethodWorkspaceRefresh, rpcproto.WorkspaceRefreshParams{WorkspaceID: row.ID, OpID: uuid.NewString()}, nil))
 	require.NoError(t, call(rpcproto.MethodWorkspaceInfo, rpcproto.WorkspaceIDParams{WorkspaceID: row.ID}, &info))
 	require.NotNil(t, info.LastScanAt)
+	require.Equal(t, 1, info.ChangeCount)
+
+	var status rpcproto.StatusResult
+	require.NoError(t, call(rpcproto.MethodStatusGet, rpcproto.StatusParams{WorkspaceID: row.ID, Paths: []string{row.RootPath}}, &status))
+	require.Len(t, status.Files, 1)
+	require.Equal(t, rpcproto.LocalAdded, status.Files[0].Local)
+	var changes rpcproto.ChangesResult
+	require.NoError(t, call(rpcproto.MethodChangesList, rpcproto.WorkspaceIDParams{WorkspaceID: row.ID}, &changes))
+	require.Len(t, changes.Changes, 1)
+	var incoming rpcproto.IncomingResult
+	require.NoError(t, call(rpcproto.MethodIncomingList, rpcproto.WorkspaceIDParams{WorkspaceID: row.ID}, &incoming))
+	require.Empty(t, incoming.Items)
 
 	err = call(rpcproto.MethodAuthRemoveServer, rpcproto.ServerParams{ServerURL: srv.URL}, nil)
 	require.True(t, rpcproto.IsCode(err, rpcproto.CodeInvalidParams), "a server with a working copy stays: %v", err)

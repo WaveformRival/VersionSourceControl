@@ -14,10 +14,10 @@ import (
 	"avcs/internal/agent/workspace"
 )
 
-// A20 (08), on the level of the model; changes.list comes with T3.7.
+// A20 (08): the model and changes.list follow the disk.
 func TestA20Watcher(t *testing.T) {
 	name := func(i int) string { return fmt.Sprintf("Content/f%03d.uasset", i) }
-	_, ws, root := watched(t, workspace.RegistryOptions{}, func(root string) {
+	r, ws, root := watched(t, workspace.RegistryOptions{}, func(root string) {
 		for i := range 100 {
 			save(t, root, name(i), "old")
 		}
@@ -51,6 +51,12 @@ func TestA20Watcher(t *testing.T) {
 		}
 		return true
 	}, 3*time.Second, tick, "up to date within 3 seconds")
+	listed := func() int {
+		res, err := r.Changes(t.Context(), ws.Meta().WorkspaceID)
+		require.NoError(t, err)
+		return len(res.Changes)
+	}
+	require.Equal(t, 100, listed(), "75 kept and 25 new files")
 
 	// 20 000 new files: more than the watcher handles one by one.
 	const many = 20000
@@ -68,4 +74,5 @@ func TestA20Watcher(t *testing.T) {
 		return true
 	}, 3*time.Minute, 100*time.Millisecond)
 	t.Logf("20 000 files were in the model %s after the last was written", time.Since(start))
+	require.Equal(t, 100+many, listed())
 }

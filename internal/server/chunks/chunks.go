@@ -413,3 +413,21 @@ func (s *Store) WriteFrames(ctx context.Context, repo Repo, w io.Writer, infos [
 	}
 	return nil
 }
+
+// ReadRaw reads the chunk of the description and returns its uncompressed
+// bytes. The stored bytes are not hashed again here: they were checked when
+// they arrived (02 §10).
+func (s *Store) ReadRaw(repo Repo, in Info) ([]byte, error) {
+	stored, err := os.ReadFile(s.Path(repo.UUID, in.Hash))
+	if err != nil {
+		return nil, fmt.Errorf("read the file of chunk %s (the row exists): %w", in.Hash, err)
+	}
+	if len(stored) != in.StoredSize {
+		return nil, fmt.Errorf("chunk %s: the file has %d bytes, the row says %d", in.Hash, len(stored), in.StoredSize)
+	}
+	raw, err := compress.Decode(stored, in.Compression, in.RawSize)
+	if err != nil {
+		return nil, fmt.Errorf("unpack chunk %s: %w", in.Hash, err)
+	}
+	return raw, nil
+}

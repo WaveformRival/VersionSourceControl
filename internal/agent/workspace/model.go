@@ -124,6 +124,7 @@ type Workspace struct {
 	noAccess bool
 
 	headMu sync.Mutex // one update of the head at a time
+	lockMu sync.Mutex // orders what is read from the server into locks
 
 	// roKnown and roSettings are the settings the read-only attributes of all
 	// files were last applied with (under mu).

@@ -104,6 +104,27 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		}
 		return r.Commit(c.Context, p, opID, progress)
 	})
+	s.Handle(rpcproto.MethodLocksList, func(c *rpc.Call) (any, error) {
+		var p rpcproto.LocksListParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.Locks(c.Context, p)
+	})
+	s.Handle(rpcproto.MethodLocksAcquire, func(c *rpc.Call) (any, error) {
+		var p rpcproto.LocksAcquireParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.AcquireLocks(c.Context, p)
+	})
+	s.Handle(rpcproto.MethodLocksRelease, func(c *rpc.Call) (any, error) {
+		var p rpcproto.LocksReleaseParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.ReleaseLocks(c.Context, p)
+	})
 	s.Handle(rpcproto.MethodWorkspaceRemove, func(c *rpc.Call) (any, error) {
 		var p rpcproto.WorkspaceRemoveParams
 		if err := c.Params(&p); err != nil {

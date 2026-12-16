@@ -154,3 +154,12 @@ func (s *TestServer) Restore(t *testing.T, dir string) {
 	require.NoError(t, os.CopyFS(s.cfg.Storage.DataDir, os.DirFS(dir)))
 	s.Start(t)
 }
+
+// SetRepoSettings changes the settings of a repository.
+func (s *TestServer) SetRepoSettings(t *testing.T, repo string, change func(*api.RepoSettings)) {
+	t.Helper()
+	var r api.Repo
+	s.do(t, s.AdminToken, http.MethodGet, "/api/v1/repos/"+repo, nil, &r)
+	change(&r.Settings)
+	s.do(t, s.AdminToken, http.MethodPatch, "/api/v1/repos/"+repo, api.UpdateRepoRequest{Settings: &r.Settings}, nil)
+}

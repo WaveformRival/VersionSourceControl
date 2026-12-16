@@ -235,18 +235,29 @@ func (r *Registry) update(ctx context.Context, t target, need staleSet, lockPath
 		}
 	}
 	if need&staleLocks != 0 {
-		var res api.LocksResponse
-		if err := c.JSON(ctx, serverclient.Request{Method: http.MethodGet, Path: repoPath + "/locks"}, &res); err != nil {
+		var err error
+		if relocked, err = w.reloadLocks(ctx, c, repoPath); err != nil {
 			log.Warn("read the locks", "error", err)
 			return
 		}
-		relocked = w.SetLocks(res.Locks)
 		done(staleLocks)
 		if len(lockPaths) == 0 {
 			lockPaths = nil // all of them
 		}
 		changed(rpcproto.ReasonLocks, lockPaths)
 	}
+}
+
+// reloadLocks reads all locks of the repository into the cache and returns the
+// keys of the files whose lock changed.
+func (w *Workspace) reloadLocks(ctx context.Context, c *serverclient.Client, repoPath string) ([]string, error) {
+	w.lockMu.Lock() // an answer read before locks.acquire must not replace its result
+	defer w.lockMu.Unlock()
+	var res api.LocksResponse
+	if err := c.JSON(ctx, serverclient.Request{Method: http.MethodGet, Path: repoPath + "/locks"}, &res); err != nil {
+		return nil, err
+	}
+	return w.SetLocks(res.Locks), nil
 }
 
 func (w *Workspace) setNoAccess(on bool) {

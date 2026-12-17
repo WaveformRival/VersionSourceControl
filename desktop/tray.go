@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
@@ -25,13 +26,33 @@ type openWorkspace struct {
 	WorkspaceID string `json:"workspace_id"`
 }
 
-// The texts of the native menu and tooltips are Russian until the choice of the
-// language (T4.11).
-var trayTooltips = map[services.TrayState]string{ //nolint:gochecknoglobals // a constant table
-	services.TrayNormal:   brand.ProductName,
-	services.TrayIncoming: brand.ProductName + " — есть входящие изменения",
-	services.TrayError:    brand.ProductName + " — нет связи с сервером",
-	services.TraySyncing:  brand.ProductName + " — идёт синхронизация",
+// trayTexts are the texts of the native menu and tooltips in one language.
+type trayTexts struct {
+	open, receive, quit, stop string
+	tooltips                  map[services.TrayState]string
+}
+
+var texts = map[string]trayTexts{ //nolint:gochecknoglobals // a constant table
+	"ru": {
+		open: "Открыть " + brand.ProductName, receive: "Получить последнее во всех рабочих копиях",
+		quit: "Выход", stop: "Остановить агент и выйти",
+		tooltips: map[services.TrayState]string{
+			services.TrayNormal:   brand.ProductName,
+			services.TrayIncoming: brand.ProductName + " — есть входящие изменения",
+			services.TrayError:    brand.ProductName + " — нет связи с сервером",
+			services.TraySyncing:  brand.ProductName + " — идёт синхронизация",
+		},
+	},
+	"en": {
+		open: "Open " + brand.ProductName, receive: "Get latest in every working copy",
+		quit: "Quit", stop: "Stop the agent and quit",
+		tooltips: map[services.TrayState]string{
+			services.TrayNormal:   brand.ProductName,
+			services.TrayIncoming: brand.ProductName + " — there are incoming changes",
+			services.TrayError:    brand.ProductName + " — no connection to the server",
+			services.TraySyncing:  brand.ProductName + " — synchronizing",
+		},
+	},
 }
 
 // notifier shows the notifications of Windows. The application works without
@@ -98,23 +119,27 @@ func openFromNotification(app *application.App, window *application.WebviewWindo
 }
 
 // addTray creates the icon of the notification area with its menu and returns
-// the function that shows a state on it.
+// the functions that show a state on it and change the language of its texts.
 func addTray(ctx context.Context, app *application.App, window *application.WebviewWindow,
 	tray func() *services.Tray, quit func(), log *slog.Logger,
-) (func(services.TrayState), error) {
+) (func(services.TrayState), func(string), error) {
 	icons, err := services.TrayIcons(appIcon)
 	if err != nil {
-		return nil, fmt.Errorf("make the icons of the tray: %w", err)
+		return nil, nil, fmt.Errorf("make the icons of the tray: %w", err)
 	}
 	icon := app.SystemTray.New()
 	menu := app.NewMenu()
-	menu.Add("Открыть " + brand.ProductName).OnClick(func(*application.Context) { showWindow(window) })
-	menu.Add("Получить последнее во всех рабочих копиях").OnClick(func(*application.Context) {
+	openItem := menu.Add("")
+	openItem.OnClick(func(*application.Context) { showWindow(window) })
+	receiveItem := menu.Add("")
+	receiveItem.OnClick(func(*application.Context) {
 		go tray().ReceiveAll(ctx)
 	})
 	menu.AddSeparator()
-	menu.Add("Выход").OnClick(func(*application.Context) { quit() })
-	menu.Add("Остановить агент и выйти").OnClick(func(*application.Context) {
+	quitItem := menu.Add("")
+	quitItem.OnClick(func(*application.Context) { quit() })
+	stopItem := menu.Add("")
+	stopItem.OnClick(func(*application.Context) {
 		go func() {
 			// A stopped agent is not an obstacle to leaving.
 			if err := tray().ShutdownAgent(ctx); err != nil {
@@ -124,12 +149,31 @@ func addTray(ctx context.Context, app *application.App, window *application.Webv
 		}()
 	})
 	icon.SetIcon(icons[services.TrayNormal])
-	icon.SetTooltip(trayTooltips[services.TrayNormal])
 	icon.SetMenu(menu)
 	icon.OnClick(func() { showWindow(window) })
 	icon.OnRightClick(icon.ShowMenu)
-	return func(state services.TrayState) {
+
+	// The state comes from the tray, the language from the settings.
+	var mu sync.Mutex
+	state, language := services.TrayNormal, "ru"
+	setState := func(next services.TrayState) {
+		mu.Lock()
+		defer mu.Unlock()
+		state = next
 		icon.SetIcon(icons[state])
-		icon.SetTooltip(trayTooltips[state])
-	}, nil
+		icon.SetTooltip(texts[language].tooltips[state])
+	}
+	setLanguage := func(next string) {
+		mu.Lock()
+		defer mu.Unlock()
+		language = next
+		t := texts[language]
+		openItem.SetLabel(t.open)
+		receiveItem.SetLabel(t.receive)
+		quitItem.SetLabel(t.quit)
+		stopItem.SetLabel(t.stop)
+		icon.SetTooltip(t.tooltips[state])
+	}
+	setLanguage(language)
+	return setState, setLanguage, nil
 }

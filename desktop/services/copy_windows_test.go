@@ -12,7 +12,7 @@ import (
 )
 
 func TestCopyAside(t *testing.T) {
-	s := NewSystemService(nil, nil, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := NewSystemService(nil, nil, t.TempDir(), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	dir := t.TempDir()
 	src := filepath.Join(dir, "Дом 1.uasset")
 	require.NoError(t, os.WriteFile(src, []byte("first"), 0o600))

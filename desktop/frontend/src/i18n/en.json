@@ -8,7 +8,6 @@
   "common": {
     "loading": "Loading…",
     "cancel": "Cancel",
-    "later": "This section comes in a later version",
     "close": "Close",
     "more": "and {{count}} more"
   },
@@ -449,5 +448,45 @@
       "succeeded": "done",
       "failed": "failed"
     }
+  },
+  "settings": {
+    "window": "Application",
+    "language": "Language",
+    "theme": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "tray": "Keep in the tray when closed",
+    "agent": "Agent",
+    "autostart": "Start the agent when signing in to Windows",
+    "notifications": "Notifications",
+    "transfer_parallelism": "Parallel transfers (1–32)",
+    "bandwidth_limit_mbps": "Speed limit, Mbit/s (0 — no limit)",
+    "full_rescan_minutes": "Full rescan interval, minutes",
+    "diagnostics": "Create a diagnostics archive…",
+    "diagnosticsDone": "Archive saved: {{path}}",
+    "about": "About",
+    "desktopVersion": "AVCS Desktop: {{version}}",
+    "agentVersion": "Agent: {{version}}",
+    "serverVersion": "Server {{name}}: {{version}}"
+  },
+  "unreal": {
+    "engines": "Installed engines",
+    "noEngines": "Unreal Engine 5.5–5.8 is not found",
+    "version": "Version",
+    "path": "Path",
+    "installedVersion": "Installed",
+    "availableVersion": "Available",
+    "install": "Install",
+    "update": "Update",
+    "installed": "The plugin is installed",
+    "installedTo": "The plugin is installed: {{path}}",
+    "closeEditor": "Close Unreal Editor",
+    "project": "Install into a project",
+    "projectHint": "The plugin goes into the repository and reaches every member. Everyone must use the same version of UE.",
+    "noBuilds": "The application has no plugin for the installed versions of Unreal Engine",
+    "workspace": "Working copy",
+    "howTitle": "How to connect",
+    "how": "Open the project → Revision Control (bottom right corner) → Connect to Revision Control → Provider: AVCS → Accept Settings"
   }
 }

@@ -21,3 +21,39 @@ export interface AppInfo {
     "desktop_version": string;
     "agent_version": string;
 }
+
+/**
+ * Engine is an installed engine. The versions of the plugin are empty when it
+ * is not installed, or when the application has no build for this engine.
+ */
+export interface Engine {
+    "version": string;
+    "path": string;
+    "installed_version": string;
+    "available_version": string;
+}
+
+/**
+ * UEState is what the page «Unreal Engine» shows.
+ */
+export interface UEState {
+    "engines": Engine[] | null;
+    "editor_running": boolean;
+}
+
+/**
+ * UISettings are the settings of the desktop application, kept in desktop.json
+ * (05 §13).
+ */
+export interface UISettings {
+    /**
+     * Language is "ru" or "en"; "" follows the language of Windows.
+     */
+    "language": string;
+
+    /**
+     * Theme is "system", "light" or "dark".
+     */
+    "theme": string;
+    "minimize_to_tray": boolean;
+}

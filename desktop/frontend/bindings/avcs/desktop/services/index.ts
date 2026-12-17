@@ -3,12 +3,17 @@
 
 import * as AgentService from "./agentservice.js";
 import * as SystemService from "./systemservice.js";
+import * as UEPluginService from "./uepluginservice.js";
 export {
     AgentService,
-    SystemService
+    SystemService,
+    UEPluginService
 };
 
 export type {
     AgentEvent,
-    AppInfo
+    AppInfo,
+    Engine,
+    UEState,
+    UISettings
 } from "./models.js";

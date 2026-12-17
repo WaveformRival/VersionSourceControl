@@ -31,9 +31,9 @@ desktop/
 - При старте: `agentclient.Ensure(ctx)`. Если в `%LOCALAPPDATA%\AVCS\agent-endpoint.json` нет живого pipe, запустить `<InstallDir>\avcs-agent.exe` (без окна, отсоединённо) и ждать pipe до 10 секунд. Не дождались — экран ошибки «Не удалось запустить агент AVCS» с кнопками «Повторить» и «Открыть журнал».
 - Мост событий: отдельная горутина держит соединение `events.subscribe` и пересылает каждое событие во фронтенд как Wails-событие `agent:event` с телом `{event, data}`. При разрыве она переподключается раз в секунду и отправляет `agent:reconnected`.
 
-**SystemService**: `OpenInExplorer(path)` (`explorer.exe /select,"<path>"`), `OpenFile(path)` (ShellExecute `open`), `PickFolder(title)`, `PickSaveFile(defaultName)`, `CopyAside(path)` → путь копии (§9), `OpenLog()` (журнал агента для экрана ошибки запуска), `AppInfo()` → `{desktop_version, agent_version}`.
+**SystemService**: `OpenInExplorer(path)` (`explorer.exe /select,"<path>"`), `OpenFile(path)` (ShellExecute `open`), `PickFolder(title)`, `PickSaveFile(defaultName)`, `CopyAside(path)` → путь копии (§9), `OpenLog()` (журнал агента для экрана ошибки запуска), `AppInfo()` → `{desktop_version, agent_version}`, `UISettings()` и `SaveUISettings(settings)` для `desktop.json` (§13).
 
-**UEPluginService**: §11.
+**UEPluginService** (§11): `State()` → `{engines: [{version, path, installed_version, available_version}], editor_running}`, `InstallToEngine(version)`, `InstallToProject(version, root)` → путь папки плагина.
 
 ### 1.2. Фронтенд: данные
 - `api/agent.ts`: `call<T>(method: string, params: object): Promise<T>`. Внутри — `JSON.stringify` и разбор ошибки в класс `AgentError {code, message, details}`.
@@ -167,6 +167,8 @@ desktop/
 
 ## 13. Настройки
 Язык (Русский / English), тема (Системная / Светлая / Тёмная), «Запускать агент при входе в Windows» (`autostart`), «Уведомления», «Параллельных передач» (1–32), «Ограничение скорости, Мбит/с» (0 — без ограничений), «Интервал полного пересканирования, мин», «Сворачивать в трей при закрытии», «Создать диагностический архив…» (`agent.diagnostics` в выбранный путь), «О программе» (версии Desktop, агента и сервера). Настройки UI хранятся в `%LOCALAPPDATA%\AVCS\desktop.json`, настройки агента — в агенте.
+
+Ключи `desktop.json`: `language` (`"ru"`, `"en"`, `""` — как в Windows: русский для русской системы, иначе английский), `theme` (`"system"`, `"light"`, `"dark"`), `minimize_to_tray` (по умолчанию `true`). Язык меняет тексты окна и меню трея.
 
 ## 14. Требования к UX
 - Любое разрушительное действие (удаление файлов, отмена изменений, принудительное снятие блокировки, удаление репозитория) требует подтверждения, в котором перечислено, что будет потеряно.

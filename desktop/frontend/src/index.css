@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* The theme is chosen in the settings, so it is a class and not the media query. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 html,
 body,
 #root {

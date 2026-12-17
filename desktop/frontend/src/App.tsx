@@ -12,10 +12,12 @@ import { Sidebar } from './components/Sidebar'
 import { Button } from './components/ui/button'
 import { AddWorkspace } from './pages/AddWorkspace'
 import { Admin } from './pages/Admin'
-import { Stub } from './pages/Stub'
+import { Settings } from './pages/Settings'
+import { Unreal } from './pages/Unreal'
 import { Workspace } from './pages/Workspace'
 import { useRouter } from './router'
 import { useOps } from './store/ops'
+import { startUI, useUI } from './store/ui'
 
 function useAgentEvents() {
   const queryClient = useQueryClient()
@@ -40,17 +42,18 @@ function useAgentEvents() {
 }
 
 function Page() {
-  const { t } = useTranslation()
   const route = useRouter((s) => s.route)
   if (route.page === 'workspace')
     return <Workspace id={route.id} tab={route.tab} path={route.path} />
   if (route.page === 'onboarding') return <AddWorkspace />
   if (route.page === 'admin') return <Admin />
-  return <Stub title={t(`pages.${route.page}`)} />
+  if (route.page === 'settings') return <Settings />
+  return <Unreal />
 }
 
 function Shell() {
   useAgentEvents()
+  const theme = useUI((s) => s.settings.theme)
   return (
     <div className="flex h-full">
       <Sidebar />
@@ -59,7 +62,7 @@ function Shell() {
       </main>
       <OperationsPanel />
       <CertGuard />
-      <Toaster richColors theme="system" position="top-right" />
+      <Toaster richColors theme={theme as 'system' | 'light' | 'dark'} position="top-right" />
     </div>
   )
 }
@@ -76,6 +79,7 @@ export function App() {
     )
   }, [])
   useEffect(connect, [connect])
+  useEffect(startUI, [])
 
   if (state === 'ready') return <Shell />
   return (

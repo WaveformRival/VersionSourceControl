@@ -188,7 +188,7 @@ func TestBridge(t *testing.T) {
 func TestSystemService(t *testing.T) {
 	f := newFake(t)
 	agent, _ := newService(t, f, nil)
-	s := NewSystemService(nil, agent, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := NewSystemService(nil, agent, t.TempDir(), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	require.Equal(t, "9.9.9", s.AppInfo(t.Context()).AgentVersion)
 	require.ErrorIs(t, s.OpenFile("relative.txt"), errNotAbsolute)
 	require.ErrorIs(t, s.OpenInExplorer("relative.txt"), errNotAbsolute)

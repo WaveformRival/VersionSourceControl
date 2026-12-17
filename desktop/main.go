@@ -43,6 +43,10 @@ func main() {
 }
 
 func run() error {
+	// The elevated copy of the plugin into an engine runs without a window (05 §11).
+	if len(os.Args) > 1 && os.Args[1] == services.InstallPluginFlag {
+		return services.RunInstallPlugin(os.Args[1:])
+	}
 	dataDir, err := dataDirectory()
 	if err != nil {
 		return err
@@ -73,7 +77,11 @@ func run() error {
 		},
 		Log: log,
 	})
-	system := services.NewSystemService(dialogs{app: func() *application.App { return app }}, agent, logDir, log)
+	settingsPath := filepath.Join(dataDir, "desktop.json")
+	var relabel func(services.UISettings)
+	system := services.NewSystemService(dialogs{app: func() *application.App { return app }}, agent, dataDir,
+		func(s services.UISettings) { relabel(s) }, log)
+	ue := services.NewUEPluginService(services.SystemUEDeps(log))
 
 	notes := &notifier{service: notifications.New(), log: log}
 
@@ -82,7 +90,8 @@ func run() error {
 		Logger:   log,
 		LogLevel: slog.LevelInfo,
 		Services: []application.Service{
-			application.NewService(agent), application.NewService(system), application.NewService(notes),
+			application.NewService(agent), application.NewService(system), application.NewService(ue),
+			application.NewService(notes),
 		},
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		SingleInstance: &application.SingleInstanceOptions{
@@ -107,7 +116,7 @@ func run() error {
 		app.Quit()
 	}
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		settings, err := services.ReadUISettings(filepath.Join(dataDir, "desktop.json"))
+		settings, err := services.ReadUISettings(settingsPath)
 		if err != nil {
 			log.Warn("cannot read the settings", "error", err)
 		}
@@ -120,10 +129,12 @@ func run() error {
 		event.Cancel()
 	})
 
-	setState, err := addTray(ctx, app, window, func() *services.Tray { return tray }, quit, log)
+	setState, setLanguage, err := addTray(ctx, app, window, func() *services.Tray { return tray }, quit, log)
 	if err != nil {
 		return err
 	}
+	relabel = func(s services.UISettings) { setLanguage(services.Language(s)) }
+	relabel(system.UISettings())
 	tray = services.NewTray(services.TrayDeps{
 		Agent:    agent,
 		SetState: setState,

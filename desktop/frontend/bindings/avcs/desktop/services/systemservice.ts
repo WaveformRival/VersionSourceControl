@@ -64,3 +64,18 @@ export function PickFolder(title: string): $CancellablePromise<string> {
 export function PickSaveFile(defaultName: string): $CancellablePromise<string> {
     return $Call.ByID(1517020386, defaultName);
 }
+
+/**
+ * SaveUISettings writes desktop.json.
+ */
+export function SaveUISettings(settings: $models.UISettings): $CancellablePromise<void> {
+    return $Call.ByID(1159645510, settings);
+}
+
+/**
+ * UISettings returns the settings of the window (05 §13). A damaged file gives
+ * the defaults.
+ */
+export function UISettings(): $CancellablePromise<$models.UISettings> {
+    return $Call.ByID(2585234959);
+}

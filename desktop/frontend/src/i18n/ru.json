@@ -8,7 +8,6 @@
   "common": {
     "loading": "Загрузка…",
     "cancel": "Отмена",
-    "later": "Этот раздел появится в следующей версии",
     "close": "Закрыть",
     "more": "и ещё {{count}}"
   },
@@ -456,5 +455,45 @@
       "succeeded": "готово",
       "failed": "ошибка"
     }
+  },
+  "settings": {
+    "window": "Программа",
+    "language": "Язык",
+    "theme": "Тема",
+    "system": "Системная",
+    "light": "Светлая",
+    "dark": "Тёмная",
+    "tray": "Сворачивать в трей при закрытии",
+    "agent": "Агент",
+    "autostart": "Запускать агент при входе в Windows",
+    "notifications": "Уведомления",
+    "transfer_parallelism": "Параллельных передач (1–32)",
+    "bandwidth_limit_mbps": "Ограничение скорости, Мбит/с (0 — без ограничений)",
+    "full_rescan_minutes": "Интервал полного пересканирования, мин",
+    "diagnostics": "Создать диагностический архив…",
+    "diagnosticsDone": "Архив сохранён: {{path}}",
+    "about": "О программе",
+    "desktopVersion": "AVCS Desktop: {{version}}",
+    "agentVersion": "Агент: {{version}}",
+    "serverVersion": "Сервер {{name}}: {{version}}"
+  },
+  "unreal": {
+    "engines": "Установленные движки",
+    "noEngines": "Unreal Engine 5.5–5.8 не найден",
+    "version": "Версия",
+    "path": "Путь",
+    "installedVersion": "Установлен",
+    "availableVersion": "Доступен",
+    "install": "Установить",
+    "update": "Обновить",
+    "installed": "Плагин установлен",
+    "installedTo": "Плагин установлен: {{path}}",
+    "closeEditor": "Закройте Unreal Editor",
+    "project": "Установить в проект",
+    "projectHint": "Плагин попадёт в репозиторий и будет у всех участников. Все должны использовать одну версию UE.",
+    "noBuilds": "В программе нет плагина для установленных версий Unreal Engine",
+    "workspace": "Рабочая копия",
+    "howTitle": "Как подключить",
+    "how": "Откройте проект → Revision Control (правый нижний угол) → Connect to Revision Control → Provider: AVCS → Accept Settings"
   }
 }

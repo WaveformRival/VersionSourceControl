@@ -29,12 +29,19 @@ type SystemService struct {
 	dialogs Dialogs
 	agent   *AgentService
 	logDir  string
-	log     *slog.Logger
+	// settingsPath is desktop.json; saved is told about its new content.
+	settingsPath string
+	saved        func(UISettings)
+	log          *slog.Logger
 }
 
-// NewSystemService returns the service. logDir holds the logs of the client.
-func NewSystemService(dialogs Dialogs, agent *AgentService, logDir string, log *slog.Logger) *SystemService {
-	return &SystemService{dialogs: dialogs, agent: agent, logDir: logDir, log: log}
+// NewSystemService returns the service. dataDir holds desktop.json and the logs
+// of the client; saved is called after the settings of the window change.
+func NewSystemService(dialogs Dialogs, agent *AgentService, dataDir string, saved func(UISettings), log *slog.Logger) *SystemService {
+	return &SystemService{
+		dialogs: dialogs, agent: agent, saved: saved, log: log,
+		logDir: filepath.Join(dataDir, "logs"), settingsPath: filepath.Join(dataDir, "desktop.json"),
+	}
 }
 
 var errNotAbsolute = errors.New("нужен полный путь к файлу")
@@ -83,6 +90,28 @@ func (s *SystemService) OpenLog() error {
 	}
 	if err := shellOpen(s.logDir); err != nil {
 		return fmt.Errorf("не удалось открыть журнал: %w", err)
+	}
+	return nil
+}
+
+// UISettings returns the settings of the window (05 §13). A damaged file gives
+// the defaults.
+func (s *SystemService) UISettings() UISettings {
+	settings, err := ReadUISettings(s.settingsPath)
+	if err != nil {
+		s.log.Warn("cannot read the settings", "error", err)
+	}
+	return settings
+}
+
+// SaveUISettings writes desktop.json.
+func (s *SystemService) SaveUISettings(settings UISettings) error {
+	if err := writeUISettings(s.settingsPath, settings); err != nil {
+		s.log.Warn("cannot save the settings", "error", err)
+		return fmt.Errorf("не удалось сохранить настройки: %w", err)
+	}
+	if s.saved != nil {
+		s.saved(settings)
 	}
 	return nil
 }

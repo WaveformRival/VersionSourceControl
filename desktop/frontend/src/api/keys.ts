@@ -4,6 +4,10 @@ export const keys = {
   repos: (url: string) => ['repos', url] as const,
   repoBranches: (url: string, repo: string) => ['repos', url, repo, 'branches'] as const,
   servers: ['servers'] as const,
+  agentSettings: ['agentSettings'] as const,
+  appInfo: ['appInfo'] as const,
+  engines: ['engines'] as const,
+  serverInfo: (url: string) => ['serverInfo', url] as const,
   // Everything of the administration of one server is under ['admin', url].
   admin: (url: string, ...what: string[]) => ['admin', url, ...what] as const,
   workspaces: ['workspaces'] as const,

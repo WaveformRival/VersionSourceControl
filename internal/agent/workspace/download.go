@@ -158,6 +158,12 @@ func (d *downloader) assemble(ctx context.Context, f wanted, refs []chunkRef, bu
 		}
 	}
 	if out != nil {
+		// The data must be on the disk before the rename is: after a loss of
+		// power NTFS keeps a logged rename, maybe with zeros for content, and a
+		// scan that trusts the size and the mtime would not notice (04 §6.2 step 3.4).
+		if err == nil && ferr == nil {
+			ferr = out.Sync()
+		}
 		if cerr := out.Close(); cerr != nil && ferr == nil {
 			ferr = cerr
 		}

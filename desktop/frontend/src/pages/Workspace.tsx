@@ -1,4 +1,4 @@
-import { Download, FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
+import { Download, FolderOpen, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -32,6 +32,12 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
   const refresh = useCallback(() => {
     call('workspace.refresh', { workspace_id: w.id, op_id: crypto.randomUUID() }).catch(report)
   }, [w.id, report])
+  // After a loss of power a file may hold other bytes under the old size and time (05 §2).
+  const verify = useCallback(() => {
+    call('workspace.refresh', { workspace_id: w.id, rehash: true, op_id: crypto.randomUUID() })
+      .then(() => toast.success(t('workspace.verified')))
+      .catch(report)
+  }, [w.id, report, t])
 
   const running = useChangesStore((s) => (s.drafts[w.id] ?? emptyDraft).running)
   const busy = running || w.busy_op !== null
@@ -70,6 +76,9 @@ function Header({ workspace: w }: { workspace: WorkspaceInfo }) {
       <Button variant="outline" size="sm" onClick={refresh}>
         <RefreshCw className={cn(w.scan_state === 'scanning' && 'animate-spin')} />
         {t('workspace.refresh')}
+      </Button>
+      <Button variant="ghost" size="icon" title={t('workspace.verify')} onClick={verify}>
+        <ShieldCheck />
       </Button>
       <Button size="sm" disabled={busy} title="Ctrl+Shift+S" onClick={receive}>
         <Download />

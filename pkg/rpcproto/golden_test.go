@@ -105,6 +105,9 @@ var goldenCases = []struct {
 	{"endpoint", rpcproto.Endpoint{Pipe: `\\.\pipe\avcs-agent-S-1-5-21-1`, PID: 1234, Version: "1.0.0", Protocol: 1, StartedAt: t0}},
 	{"busy_details", rpcproto.BusyDetails{OpID: "op-1", Kind: "sync.run"}},
 	{"paths_details", rpcproto.PathsDetails{Paths: api.List[string]{"Content/A.uasset"}}},
+	{"pending_commit_details", rpcproto.PendingCommitDetails{
+		Message: "Обновил материалы", Paths: api.List[string]{"Content/A.uasset"}, Reason: "Сервер ответил статусом 503",
+	}},
 	{"cert_untrusted_details", rpcproto.CertUntrustedDetails{Fingerprint: "ab12", Subject: "CN=vcs", NotAfter: t0}},
 	{"cert_changed_details", rpcproto.CertChangedDetails{Expected: "ab12", Actual: "cd34"}},
 	{"failure", rpcproto.Failure{Path: "Content/A.uasset", Code: rpcproto.CodeFileInUse, Message: "Файл используется"}},
@@ -157,7 +160,7 @@ var goldenCases = []struct {
 	{"adopt_preview_result", rpcproto.AdoptPreviewResult{Matching: 100, Differing: 3, LocalOnly: 5, ServerOnly: 2, UploadBytesEstimate: 1048576}},
 	{"workspace_find_params", rpcproto.WorkspaceFindParams{Path: "D:/Projects/Villa/Content/A.uasset"}},
 	{"workspace_id_params", rpcproto.WorkspaceIDParams{WorkspaceID: wsID}},
-	{"workspace_refresh_params", rpcproto.WorkspaceRefreshParams{WorkspaceID: wsID, Paths: api.List[string]{"Content"}, OpID: "op-1"}},
+	{"workspace_refresh_params", rpcproto.WorkspaceRefreshParams{WorkspaceID: wsID, Paths: api.List[string]{"Content"}, Rehash: true, OpID: "op-1"}},
 	{"workspace_remove_params", rpcproto.WorkspaceRemoveParams{WorkspaceID: wsID, DeleteFiles: false}},
 
 	// Status and changes.
@@ -202,6 +205,7 @@ var goldenCases = []struct {
 		Commit: ptr(sampleCommit()), ReleasedLocks: api.List[string]{"Content/Maps/Villa.umap"}, UploadedBytes: 1048576, DedupBytes: 2097152,
 	}},
 	{"commit_result_nothing", rpcproto.CommitResult{ReleasedLocks: api.List[string]{"Content/Maps/Villa.umap"}}},
+	{"discard_pending_result", rpcproto.DiscardPendingResult{Discarded: true}},
 
 	// Locks.
 	{"locks_list_params", rpcproto.LocksListParams{WorkspaceID: wsID, MineOnly: true, Prefix: "Content/"}},

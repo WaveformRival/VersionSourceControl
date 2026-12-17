@@ -3,5 +3,6 @@
   "paths": [
     "Content"
   ],
+  "rehash": true,
   "op_id": "op-1"
 }

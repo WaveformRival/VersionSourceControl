@@ -4,12 +4,12 @@ import { toast } from 'sonner'
 
 import { call } from '../api/agent'
 import { AgentError, errorText, toAgentError } from '../api/errors'
-import type { CommitResult, FileStatus, SyncResult } from '../api/types'
+import type { CommitResult, DiscardPendingResult, FileStatus, SyncResult } from '../api/types'
 import i18n from '../i18n'
 import { useRouter } from '../router'
-import { useChangesStore } from '../store/changes'
+import { type Failure, useChangesStore } from '../store/changes'
 import { syncProblem } from '../sync/model'
-import { failureLines } from './model'
+import { failureLines, pendingCommit } from './model'
 
 const t = i18n.t.bind(i18n)
 
@@ -25,13 +25,20 @@ export function reportError(error: unknown) {
 export function showFailure(id: string, error: unknown, files: FileStatus[], retry?: () => void) {
   const failed = toAgentError(error)
   const lines = failureLines(failed, files)
-  if (lines.length === 0) reportError(failed)
+  const pending = pendingCommit(failed)
+  if (lines.length === 0 && !pending) reportError(failed)
   else {
-    const failure = {
+    const failure: Failure = {
       code: failed.code,
       text: errorText(t, failed),
       lines,
       retry: failed.code === 'OUT_OF_DATE' && retry ? retry : undefined,
+    }
+    if (pending) {
+      // The files of a commit whose journal could not be read are not known.
+      const what = pending.message ? t('changes.pendingMessage', { message: pending.message }) : ''
+      failure.note = [what, t('changes.forgetHint')].filter(Boolean).join(' ')
+      failure.forget = () => void forgetPending(id)
     }
     update(id, () => ({ failure }))
   }
@@ -95,6 +102,14 @@ async function commit(id: string, paths: string[], files: FileStatus[]) {
     const outdated = failureLines(toAgentError(error), files).map((l) => l.path)
     showFailure(id, error, files, () => void receiveAndSend(id, outdated, paths, files))
   }
+}
+
+/** «Забыть коммит»: the journaled commit is dropped, the files stay (04 §6.6). */
+function forgetPending(id: string) {
+  return exclusive(id, async () => {
+    const result = await call<DiscardPendingResult>('commit.discard_pending', { workspace_id: id })
+    toast.success(t(result.discarded ? 'changes.forgotten' : 'changes.nothingToForget'))
+  })
 }
 
 /** Runs one operation of the tab at a time. */

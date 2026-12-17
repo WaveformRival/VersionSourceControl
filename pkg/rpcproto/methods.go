@@ -2,49 +2,50 @@ package rpcproto
 
 // Methods of the agent (04 §12).
 const (
-	MethodAgentHello          = "agent.hello"
-	MethodAgentShutdown       = "agent.shutdown"
-	MethodAgentSettingsGet    = "agent.settings.get"
-	MethodAgentSettingsSet    = "agent.settings.set"
-	MethodAgentDiagnostics    = "agent.diagnostics"
-	MethodAuthServers         = "auth.servers"
-	MethodAuthProbe           = "auth.probe"
-	MethodAuthTrustCert       = "auth.trust_certificate"
-	MethodAuthLogin           = "auth.login"
-	MethodAuthChangePassword  = "auth.change_password"
-	MethodAuthLogout          = "auth.logout"
-	MethodAuthRemoveServer    = "auth.remove_server"
-	MethodServerCall          = "server.call"
-	MethodReposList           = "repos.list"
-	MethodReposBranches       = "repos.branches"
-	MethodWorkspaceList       = "workspace.list"
-	MethodWorkspaceAdoptPrev  = "workspace.adopt_preview"
-	MethodWorkspaceCreate     = "workspace.create"
-	MethodWorkspaceFind       = "workspace.find"
-	MethodWorkspaceInfo       = "workspace.info"
-	MethodWorkspaceRefresh    = "workspace.refresh"
-	MethodWorkspaceRemove     = "workspace.remove"
-	MethodStatusGet           = "status.get"
-	MethodChangesList         = "changes.list"
-	MethodIncomingList        = "incoming.list"
-	MethodSyncRun             = "sync.run"
-	MethodCommitCreate        = "commit.create"
-	MethodLocksList           = "locks.list"
-	MethodLocksAcquire        = "locks.acquire"
-	MethodLocksRelease        = "locks.release"
-	MethodChangesRevert       = "changes.revert"
-	MethodChangesExclude      = "changes.exclude"
-	MethodChangesInclude      = "changes.include"
-	MethodConflictsResolve    = "conflicts.resolve"
-	MethodHistoryList         = "history.list"
-	MethodHistoryCommit       = "history.commit"
-	MethodFilesExportRevision = "files.export_revision"
-	MethodBranchesList        = "branches.list"
-	MethodBranchesCreate      = "branches.create"
-	MethodBranchesSwitch      = "branches.switch"
-	MethodOpsCancel           = "ops.cancel"
-	MethodOpsList             = "ops.list"
-	MethodEventsSubscribe     = "events.subscribe"
+	MethodAgentHello           = "agent.hello"
+	MethodAgentShutdown        = "agent.shutdown"
+	MethodAgentSettingsGet     = "agent.settings.get"
+	MethodAgentSettingsSet     = "agent.settings.set"
+	MethodAgentDiagnostics     = "agent.diagnostics"
+	MethodAuthServers          = "auth.servers"
+	MethodAuthProbe            = "auth.probe"
+	MethodAuthTrustCert        = "auth.trust_certificate"
+	MethodAuthLogin            = "auth.login"
+	MethodAuthChangePassword   = "auth.change_password"
+	MethodAuthLogout           = "auth.logout"
+	MethodAuthRemoveServer     = "auth.remove_server"
+	MethodServerCall           = "server.call"
+	MethodReposList            = "repos.list"
+	MethodReposBranches        = "repos.branches"
+	MethodWorkspaceList        = "workspace.list"
+	MethodWorkspaceAdoptPrev   = "workspace.adopt_preview"
+	MethodWorkspaceCreate      = "workspace.create"
+	MethodWorkspaceFind        = "workspace.find"
+	MethodWorkspaceInfo        = "workspace.info"
+	MethodWorkspaceRefresh     = "workspace.refresh"
+	MethodWorkspaceRemove      = "workspace.remove"
+	MethodStatusGet            = "status.get"
+	MethodChangesList          = "changes.list"
+	MethodIncomingList         = "incoming.list"
+	MethodSyncRun              = "sync.run"
+	MethodCommitCreate         = "commit.create"
+	MethodCommitDiscardPending = "commit.discard_pending"
+	MethodLocksList            = "locks.list"
+	MethodLocksAcquire         = "locks.acquire"
+	MethodLocksRelease         = "locks.release"
+	MethodChangesRevert        = "changes.revert"
+	MethodChangesExclude       = "changes.exclude"
+	MethodChangesInclude       = "changes.include"
+	MethodConflictsResolve     = "conflicts.resolve"
+	MethodHistoryList          = "history.list"
+	MethodHistoryCommit        = "history.commit"
+	MethodFilesExportRevision  = "files.export_revision"
+	MethodBranchesList         = "branches.list"
+	MethodBranchesCreate       = "branches.create"
+	MethodBranchesSwitch       = "branches.switch"
+	MethodOpsCancel            = "ops.cancel"
+	MethodOpsList              = "ops.list"
+	MethodEventsSubscribe      = "events.subscribe"
 )
 
 // Methods returns every method in the order of the table in 04 §12.
@@ -56,7 +57,7 @@ func Methods() []string {
 		MethodServerCall, MethodReposList, MethodReposBranches, MethodWorkspaceList,
 		MethodWorkspaceAdoptPrev, MethodWorkspaceCreate, MethodWorkspaceFind, MethodWorkspaceInfo,
 		MethodWorkspaceRefresh, MethodWorkspaceRemove, MethodStatusGet, MethodChangesList,
-		MethodIncomingList, MethodSyncRun, MethodCommitCreate, MethodLocksList, MethodLocksAcquire,
+		MethodIncomingList, MethodSyncRun, MethodCommitCreate, MethodCommitDiscardPending, MethodLocksList, MethodLocksAcquire,
 		MethodLocksRelease, MethodChangesRevert, MethodChangesExclude, MethodChangesInclude,
 		MethodConflictsResolve, MethodHistoryList, MethodHistoryCommit, MethodFilesExportRevision,
 		MethodBranchesList, MethodBranchesCreate, MethodBranchesSwitch, MethodOpsCancel,
@@ -98,7 +99,7 @@ func (c Client) Valid() bool {
 // no kind; pass "" and it is treated like the plugin, the least privileged one.
 func AllowedFor(method string, c Client) bool {
 	switch method {
-	case MethodAgentShutdown, MethodServerCall, MethodAgentSettingsSet:
+	case MethodAgentShutdown, MethodServerCall, MethodAgentSettingsSet, MethodCommitDiscardPending:
 		return c == ClientDesktop || c == ClientDev
 	}
 	return true

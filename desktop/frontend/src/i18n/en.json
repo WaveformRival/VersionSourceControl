@@ -34,6 +34,8 @@
   "workspace": {
     "branch": "Branch",
     "refresh": "Refresh",
+    "verify": "Verify files: read every file of the working copy again and recompute its hash. Useful after a power failure",
+    "verified": "Files verified",
     "openFolder": "Show in Explorer",
     "select": "Select a working copy",
     "offline": "No connection to the server. Local changes are tracked, sending and receiving are not available",
@@ -120,7 +122,8 @@
     "FILE_CHANGED_DURING_UPLOAD": "The file changed while it was sent. Try again",
     "CANCELLED": "The operation was cancelled",
     "ROOT_NOT_EMPTY": "The folder is not empty",
-    "ROOT_OVERLAPS_WORKSPACE": "The folder overlaps another working copy"
+    "ROOT_OVERLAPS_WORKSPACE": "The folder overlaps another working copy",
+    "PENDING_COMMIT": "The previous commit was not confirmed by the server ({{reason}}). The new commit was not sent"
   },
   "errorDetails": {
     "rateLimited": "Too many attempts, retry in {{minutes}} min"
@@ -268,6 +271,11 @@
     "sent": "Commit #{{id}} sent",
     "locksReleased": "Nothing changed, locks released: {{count}}",
     "notReverted": "Not all changes were undone",
+    "pendingMessage": "Description of the unconfirmed commit: “{{message}}”.",
+    "forgetHint": "You can send again later or forget this commit. “Forget the commit” does not change the files on disk: the changes stay and go with a new commit. If the server did take that commit, it shows in the history and the files become unchanged",
+    "forget": "Forget the commit",
+    "forgotten": "The unconfirmed commit is forgotten. Send the changes again",
+    "nothingToForget": "There is no unconfirmed commit any more",
     "showConflicts": "Show",
     "inUse_one": "{{count}} file is used by another program (usually Unreal Editor). Close the project or run Sync from the editor",
     "inUse_other": "{{count}} files are used by another program (usually Unreal Editor). Close the project or run Sync from the editor"

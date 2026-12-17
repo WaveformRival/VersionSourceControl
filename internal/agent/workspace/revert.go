@@ -27,7 +27,7 @@ func (w *Workspace) scopesOf(ctx context.Context, list []string, progress ScanPr
 		}
 		scopes = append(scopes, diskSpelling(w.root, rel))
 	}
-	if err := w.scanPaths(ctx, scopes, progress, true); err != nil {
+	if err := w.scanPaths(ctx, scopes, progress, scanSpelled); err != nil {
 		return nil, err
 	}
 	return newScopeSet(scopes), nil

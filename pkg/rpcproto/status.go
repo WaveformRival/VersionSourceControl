@@ -177,6 +177,12 @@ type CommitResult struct {
 	DedupBytes    int64            `json:"dedup_bytes"`
 }
 
+// DiscardPendingResult is the result of commit.discard_pending (04 §6.6):
+// whether there was a journaled commit to forget.
+type DiscardPendingResult struct {
+	Discarded bool `json:"discarded"`
+}
+
 // LocksListParams are the params of locks.list.
 type LocksListParams struct {
 	WorkspaceID string `json:"workspace_id"`

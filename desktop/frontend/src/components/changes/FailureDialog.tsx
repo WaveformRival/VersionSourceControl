@@ -15,12 +15,14 @@ export function FailureDialog({ failure, onClose }: { failure: Failure; onClose:
   }
   return (
     <Dialog title={failure.text} onClose={onClose}>
-      <PathList lines={failure.lines.map(text)} />
+      {failure.note && <p className="text-sm">{failure.note}</p>}
+      {failure.lines.length > 0 && <PathList lines={failure.lines.map(text)} />}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>
           {t('common.close')}
         </Button>
         {failure.retry && <Button onClick={failure.retry}>{t('changes.receiveAndSend')}</Button>}
+        {failure.forget && <Button onClick={failure.forget}>{t('changes.forget')}</Button>}
       </div>
     </Dialog>
   )

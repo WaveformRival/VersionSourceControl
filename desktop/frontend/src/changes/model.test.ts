@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import { AgentError } from '../api/errors'
 import type { FileStatus, LocalState } from '../api/types'
-import { buildRows, canSend, failureLines, outdatedOf, type Row, statusMark } from './model'
+import {
+  buildRows,
+  canSend,
+  failureLines,
+  outdatedOf,
+  pendingCommit,
+  type Row,
+  statusMark,
+} from './model'
 
 const file = (path: string, over: Partial<FileStatus> = {}): FileStatus => ({
   path,
@@ -184,5 +192,16 @@ describe('failureLines', () => {
     const conflicts = [{ path: 'b', kind: 'out_of_date' }]
     expect(failureLines(error('OUT_OF_DATE', { conflicts }), [])).toEqual([{ path: 'b' }])
     expect(failureLines(error('SERVER_UNREACHABLE', {}), [])).toEqual([])
+  })
+
+  it('lists the files of an unconfirmed commit and keeps its description', () => {
+    const pending = error('PENDING_COMMIT', { message: 'Свет', paths: ['a', 'b'], reason: '503' })
+    expect(failureLines(pending, [])).toEqual([{ path: 'a' }, { path: 'b' }])
+    expect(pendingCommit(pending)).toEqual({ message: 'Свет' })
+    // A record of the journal that could not be read still offers to forget it.
+    const broken = error('PENDING_COMMIT', { message: '', paths: [], reason: 'broken' })
+    expect(failureLines(broken, [])).toEqual([])
+    expect(pendingCommit(broken)).toEqual({ message: '' })
+    expect(pendingCommit(error('OUT_OF_DATE', { paths: ['a'] }))).toBeNull()
   })
 })

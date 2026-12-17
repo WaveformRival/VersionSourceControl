@@ -101,7 +101,7 @@ func (r *Registry) SwitchBranch(ctx context.Context, p rpcproto.BranchesSwitchPa
 // requireNoChanges scans and refuses local changes; excluded files stay
 // (04 §6.7 step 1).
 func (w *Workspace) requireNoChanges(ctx context.Context, progress ScanProgress) error {
-	if err := w.scanPaths(ctx, nil, progress, false); err != nil {
+	if err := w.scanPaths(ctx, nil, progress, 0); err != nil {
 		return err
 	}
 	var list []string

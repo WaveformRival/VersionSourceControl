@@ -98,6 +98,24 @@ func TestRacyFiles(t *testing.T) {
 	require.Equal(t, sum("two"), rec(t, w, "a.txt").DiskBlob)
 }
 
+// 04 §4.1 step 3: a rehash does not trust the size and the mtime.
+func TestRehashHashesEveryFile(t *testing.T) {
+	w := create(t, Options{})
+	abs := write(t, w, "Content/a.uasset", "data")
+	write(t, w, "Content/b.uasset", "same")
+	scanAll(t, w)
+	require.NoError(t, os.WriteFile(abs, []byte("zero"), 0o600))
+	require.NoError(t, os.Chtimes(abs, past, past))
+	scanAll(t, w)
+	require.Equal(t, sum("data"), rec(t, w, "Content/a.uasset").DiskBlob)
+
+	total := 0
+	require.NoError(t, w.scanPaths(t.Context(), nil, func(p rpcproto.Progress) { total = p.FilesTotal }, scanRehash))
+	require.Equal(t, sum("zero"), rec(t, w, "Content/a.uasset").DiskBlob)
+	require.Equal(t, sum("same"), rec(t, w, "Content/b.uasset").DiskBlob)
+	require.Equal(t, 2, total, "both files are hashed again")
+}
+
 func TestScanMarksWhatIsGone(t *testing.T) {
 	w := create(t, Options{})
 	a, b := write(t, w, "dir/a.txt", "a"), write(t, w, "b.txt", "b")

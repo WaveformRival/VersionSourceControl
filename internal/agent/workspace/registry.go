@@ -189,7 +189,7 @@ func (r *Registry) scanLoop(ctx context.Context, id string, w *Workspace, done c
 	defer unwatch()
 
 	run := func(scopes []string) {
-		if err := r.scan(ctx, id, w, scopes, nil, true); err != nil && ctx.Err() == nil {
+		if err := r.scan(ctx, id, w, scopes, nil, scanSpelled); err != nil && ctx.Err() == nil {
 			log.Warn("scan the working copy", "error", err)
 		}
 	}
@@ -252,8 +252,8 @@ func (r *Registry) rescanEvery(ctx context.Context) time.Duration {
 }
 
 // scan runs one scan and tells the subscribers that the files may have changed.
-func (r *Registry) scan(ctx context.Context, id string, w *Workspace, scopes []string, progress ScanProgress, spelled bool) error {
-	if err := w.scanPaths(ctx, scopes, progress, spelled); err != nil {
+func (r *Registry) scan(ctx context.Context, id string, w *Workspace, scopes []string, progress ScanProgress, how scanHow) error {
+	if err := w.scanPaths(ctx, scopes, progress, how); err != nil {
 		return err
 	}
 	r.changed(ctx, id, scopes, rpcproto.ReasonScan)
@@ -292,8 +292,9 @@ func (r *Registry) changed(ctx context.Context, id string, list []string, reason
 }
 
 // Refresh scans a working copy, or the given paths of it, which may be
-// absolute or repository paths (workspace.refresh, 04 §10).
-func (r *Registry) Refresh(ctx context.Context, id string, list []string, progress ScanProgress) error {
+// absolute or repository paths (workspace.refresh, 04 §10). With rehash every
+// file is hashed again, whatever its size and mtime (04 §4.1 step 3).
+func (r *Registry) Refresh(ctx context.Context, id string, list []string, rehash bool, progress ScanProgress) error {
 	w, err := r.Get(id)
 	if err != nil {
 		return err
@@ -310,7 +311,11 @@ func (r *Registry) Refresh(ctx context.Context, id string, list []string, progre
 		}
 		scopes = append(scopes, rel)
 	}
-	return r.scan(ctx, id, w, scopes, progress, false)
+	how := scanHow(0)
+	if rehash {
+		how = scanRehash
+	}
+	return r.scan(ctx, id, w, scopes, progress, how)
 }
 
 // repoPath brings a path of a client to the form of the repository; "" is the root.

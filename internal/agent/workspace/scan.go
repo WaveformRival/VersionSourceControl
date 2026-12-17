@@ -31,6 +31,17 @@ const (
 // ScanProgress receives how much of the hashing of a scan is done.
 type ScanProgress func(rpcproto.Progress)
 
+// scanHow changes how a scan goes.
+type scanHow uint8
+
+const (
+	// scanSpelled: the scopes are already written as on disk, which saves
+	// looking it up for each of the many paths of a watcher.
+	scanSpelled scanHow = 1 << iota
+	// scanRehash: every file is hashed, whatever its size and mtime (04 §4.1 step 3).
+	scanRehash
+)
+
 // found is a file that the walk of the disk met.
 type found struct {
 	path        string // repository path, as spelled on disk
@@ -43,6 +54,7 @@ type found struct {
 
 type scan struct {
 	w      *Workspace
+	rehash bool
 	snap   map[string]*FileRec // the records when the scan started
 	have   []string            // sorted keys of the tracked files
 	head   map[string]struct{}
@@ -56,12 +68,11 @@ type scan struct {
 // paths of files or folders; none means the whole working copy. Scans of one
 // working copy run one at a time, beside its heavy operation.
 func (w *Workspace) Scan(ctx context.Context, scopes []string, progress ScanProgress) error {
-	return w.scanPaths(ctx, scopes, progress, false)
+	return w.scanPaths(ctx, scopes, progress, 0)
 }
 
-// scanPaths is Scan; spelled says that the scopes are already written as on
-// disk, which saves looking it up for each of the many paths of a watcher.
-func (w *Workspace) scanPaths(ctx context.Context, scopes []string, progress ScanProgress, spelled bool) error {
+// scanPaths is Scan, done as how says.
+func (w *Workspace) scanPaths(ctx context.Context, scopes []string, progress ScanProgress, how scanHow) error {
 	full := len(scopes) == 0 || slices.Contains(scopes, "")
 	if full {
 		scopes = []string{""}
@@ -87,7 +98,8 @@ func (w *Workspace) scanPaths(ctx context.Context, scopes []string, progress Sca
 	}
 
 	s := w.newScan()
-	if !spelled {
+	s.rehash = how&scanRehash != 0
+	if how&scanSpelled == 0 {
 		on := make([]string, len(scopes))
 		for i, scope := range scopes {
 			on[i] = diskSpelling(w.root, scope)
@@ -247,7 +259,7 @@ func (s *scan) visit(rel, abs string, d fs.DirEntry) error {
 		return nil //nolint:nilerr // one file that cannot be read does not end the scan
 	}
 	f := &found{path: rel, abs: abs, size: info.Size(), mtime: info.ModTime().UnixNano()}
-	if rec := s.snap[key]; rec != nil && rec.DiskSize != nil && *rec.DiskSize == f.size && rec.DiskMtime == f.mtime &&
+	if rec := s.snap[key]; !s.rehash && rec != nil && rec.DiskSize != nil && *rec.DiskSize == f.size && rec.DiskMtime == f.mtime &&
 		rec.DiskBlob != nil && !rec.DiskRacy {
 		f.blob, f.done = rec.DiskBlob, true
 	}

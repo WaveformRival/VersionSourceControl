@@ -211,7 +211,7 @@ func TestCodesContainEveryServerAndAgentCode(t *testing.T) {
 		"PATH_OUTSIDE_WORKSPACE", "WORKSPACE_BUSY", "SERVER_UNREACHABLE", "AUTH_REQUIRED",
 		"CERT_UNTRUSTED", "CERT_CHANGED", "CONFLICTS_PRESENT", "LOCAL_CHANGES_PRESENT",
 		"NOTHING_TO_COMMIT", "FILE_IN_USE", "FILE_CHANGED_DURING_UPLOAD", "CANCELLED", //nolint:misspell // contract spelling
-		"ROOT_NOT_EMPTY", "ROOT_OVERLAPS_WORKSPACE", "INTERNAL",
+		"ROOT_NOT_EMPTY", "ROOT_OVERLAPS_WORKSPACE", "PENDING_COMMIT", "INTERNAL",
 	}
 	for _, c := range agent {
 		require.True(t, seen[c], "agent code %s", c)
@@ -259,7 +259,7 @@ func TestMethods(t *testing.T) {
 		"auth.logout", "auth.remove_server", "server.call", "repos.list", "repos.branches",
 		"workspace.list", "workspace.adopt_preview", "workspace.create", "workspace.find", "workspace.info",
 		"workspace.refresh", "workspace.remove", "status.get", "changes.list", "incoming.list",
-		"sync.run", "commit.create", "locks.list", "locks.acquire", "locks.release", "changes.revert",
+		"sync.run", "commit.create", "commit.discard_pending", "locks.list", "locks.acquire", "locks.release", "changes.revert",
 		"changes.exclude", "changes.include", "conflicts.resolve", "history.list", "history.commit",
 		"files.export_revision", "branches.list", "branches.create", "branches.switch",
 		"ops.cancel", "ops.list", "events.subscribe",
@@ -277,7 +277,10 @@ func TestMethods(t *testing.T) {
 }
 
 func TestClientRestrictions(t *testing.T) {
-	restricted := []string{rpcproto.MethodAgentShutdown, rpcproto.MethodServerCall, rpcproto.MethodAgentSettingsSet}
+	restricted := []string{
+		rpcproto.MethodAgentShutdown, rpcproto.MethodServerCall, rpcproto.MethodAgentSettingsSet,
+		rpcproto.MethodCommitDiscardPending,
+	}
 	for _, m := range restricted {
 		require.True(t, rpcproto.AllowedFor(m, rpcproto.ClientDesktop), m)
 		require.True(t, rpcproto.AllowedFor(m, rpcproto.ClientDev), m)

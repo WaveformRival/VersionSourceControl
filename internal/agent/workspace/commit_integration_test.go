@@ -3,6 +3,7 @@
 package workspace_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"avcs/internal/agent/creds"
 	"avcs/internal/agent/testhooks"
+	"avcs/internal/agent/workspace"
 	"avcs/internal/testutil"
 	"avcs/pkg/api"
 	"avcs/pkg/core/frames"
@@ -273,6 +275,84 @@ func TestA15CrashAfterCommit(t *testing.T) {
 	// The next commit follows it, so the journal is empty and nothing was doubled.
 	s.overwrite("Content/a.uasset", "b")
 	require.Equal(t, int64(2), s.commit("next").Commit.ID)
+}
+
+// A25 (08): a journaled commit that the server never confirms does not block
+// the working copy for ever: commit.create says so and the user forgets it.
+func TestA25UnconfirmedCommit(t *testing.T) {
+	srv := testutil.StartServer(t)
+	srv.CreateRepo(t, "villa")
+	s := loggedIn(t, srv)
+	s, _ = s.create(s.params(rpcproto.ModeClone, "villa", filepath.Join(t.TempDir(), "w")))
+	s.overwrite("Content/a.uasset", "a")
+
+	// Every answer of the server is lost, whatever comes of the request.
+	testhooks.AfterCommitPost = func() error { return errors.New("the answer is lost") }
+	t.Cleanup(func() { testhooks.AfterCommitPost = nil })
+	_, err := s.tryCommit("lost answer")
+	require.Error(t, err)
+
+	// An event of the server makes the agent send the journaled commit again,
+	// which holds the working copy for a moment.
+	notBusy := func(call func() error) error {
+		t.Helper()
+		var err error
+		require.Eventually(t, func() bool {
+			err = call()
+			return !rpcproto.IsCode(err, rpcproto.CodeWorkspaceBusy)
+		}, 10*time.Second, 20*time.Millisecond)
+		return err
+	}
+	pending := func() rpcproto.PendingCommitDetails {
+		t.Helper()
+		err := notBusy(func() error { _, err := s.tryCommit("next"); return err })
+		var e *rpcproto.Error
+		require.ErrorAs(t, err, &e)
+		require.Equal(t, rpcproto.CodePendingCommit, e.Code, e.Message)
+		var d rpcproto.PendingCommitDetails
+		require.NoError(t, e.DecodeDetails(&d))
+		return d
+	}
+	d := pending()
+	require.Equal(t, "lost answer", d.Message)
+	require.Equal(t, api.List[string]{"Content/a.uasset"}, d.Paths)
+	require.NotEmpty(t, d.Reason)
+
+	discard := func() bool {
+		t.Helper()
+		var res rpcproto.DiscardPendingResult
+		require.NoError(t, notBusy(func() error {
+			return s.c.Call(t.Context(), rpcproto.MethodCommitDiscardPending, rpcproto.WorkspaceIDParams{WorkspaceID: s.id}, &res, nil)
+		}))
+		return res.Discarded
+	}
+	require.True(t, discard())
+	require.False(t, discard(), "nothing is left to forget")
+	testhooks.AfterCommitPost = nil
+
+	// The server took the first commit: its event brings it and the file is taken as received.
+	require.Eventually(t, func() bool {
+		s.call(rpcproto.MethodWorkspaceRefresh, rpcproto.WorkspaceRefreshParams{WorkspaceID: s.id}, nil)
+		f := s.status("Content/a.uasset")
+		return f.Tracked && f.HaveCommit != nil && *f.HaveCommit == 1
+	}, 20*time.Second, 50*time.Millisecond)
+	s.requireClean()
+	s.overwrite("Content/a.uasset", "b")
+	require.Equal(t, int64(2), s.commit("next").Commit.ID, "nothing was doubled")
+
+	// A record of the journal that cannot be read.
+	db, err := sql.Open("sqlite", workspace.StatePath(s.root)+"?_pragma=busy_timeout(10000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(t.Context(), `INSERT INTO journal(op, data, created_at) VALUES('commit', '{broken', '2026-12-17T00:00:00Z')`)
+	require.NoError(t, err)
+	s.overwrite("Content/a.uasset", "c")
+	d = pending()
+	require.Empty(t, d.Message)
+	require.Empty(t, d.Paths)
+	require.NotEmpty(t, d.Reason)
+	require.True(t, discard())
+	require.Equal(t, int64(3), s.commit("after the broken record").Commit.ID)
 }
 
 // 02 §4: a .png is sent as it is, the same content elsewhere is compressed.

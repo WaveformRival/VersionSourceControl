@@ -295,6 +295,41 @@ func TestScansAtStartPeriodicallyAndOnRefresh(t *testing.T) {
 	require.Never(t, func() bool { _, now := ev.last(); return now != n }, 200*time.Millisecond, 20*time.Millisecond)
 }
 
+// A26 (08): a content changed under the same size and mtime is found only by a rehash.
+func TestRefreshRehash(t *testing.T) {
+	e := newEnv(t)
+	row, w := add(t, e.st, "Rehash")
+	require.NoError(t, w.Close(t.Context()))
+	r := workspace.NewRegistry(workspace.RegistryOptions{Store: e.st, Events: &events{}})
+	require.NoError(t, r.Open(t.Context()))
+	t.Cleanup(func() { r.Close(context.Background()) })
+	ws, err := r.Get(row.ID)
+	require.NoError(t, err)
+	abs := filepath.Join(row.RootPath, "Content", "a.uasset")
+	old := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	put := func(content string) {
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o700))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+		require.NoError(t, os.Chtimes(abs, old, old))
+	}
+	disk := func() hash.Hash {
+		f, ok := ws.File("Content/a.uasset")
+		require.True(t, ok)
+		require.NotNil(t, f.DiskBlob)
+		return *f.DiskBlob
+	}
+
+	put("data")
+	require.NoError(t, r.Refresh(t.Context(), row.ID, nil, false, nil))
+	require.Equal(t, hash.Sum([]byte("data")), disk())
+
+	put("\x00\x00\x00\x00") // what a loss of power may leave under the old size and mtime
+	require.NoError(t, r.Refresh(t.Context(), row.ID, nil, false, nil))
+	require.Equal(t, hash.Sum([]byte("data")), disk(), "a refresh trusts the size and the mtime")
+	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{"Content"}, true, nil))
+	require.Equal(t, hash.Sum([]byte("\x00\x00\x00\x00")), disk(), "a rehash reads the file")
+}
+
 func TestRefreshPaths(t *testing.T) {
 	e := newEnv(t)
 	row, w := add(t, e.st, "Refresh")
@@ -313,18 +348,18 @@ func TestRefreshPaths(t *testing.T) {
 
 	// an absolute path with forward slashes, as UE sends it, and a repository path
 	abs := filepath.ToSlash(row.RootPath) + "/Content/a.txt"
-	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{abs, `Content\b.txt`}, nil))
+	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{abs, `Content\b.txt`}, false, nil))
 	require.Len(t, ws.Files(), 2)
 	change, _ := ev.last()
 	require.Equal(t, []string{"Content/a.txt", "Content/b.txt"}, change.Paths)
 
-	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{row.RootPath}, nil), "the root is everything")
+	require.NoError(t, r.Refresh(t.Context(), row.ID, []string{row.RootPath}, false, nil), "the root is everything")
 	require.Len(t, ws.Files(), 3)
 
-	err = r.Refresh(t.Context(), row.ID, []string{filepath.Dir(row.RootPath)}, nil)
+	err = r.Refresh(t.Context(), row.ID, []string{filepath.Dir(row.RootPath)}, false, nil)
 	require.True(t, rpcproto.IsCode(err, rpcproto.CodePathOutsideWorkspace), err)
-	err = r.Refresh(t.Context(), row.ID, []string{"../x"}, nil)
+	err = r.Refresh(t.Context(), row.ID, []string{"../x"}, false, nil)
 	require.True(t, rpcproto.IsCode(err, rpcproto.CodeInvalidParams), err)
-	err = r.Refresh(t.Context(), "nope", nil, nil)
+	err = r.Refresh(t.Context(), "nope", nil, false, nil)
 	require.True(t, rpcproto.IsCode(err, rpcproto.CodeWorkspaceNotFound), err)
 }

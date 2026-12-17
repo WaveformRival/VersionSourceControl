@@ -300,6 +300,11 @@ export interface CommitResult {
   dedup_bytes: number
 }
 
+/** The result of commit.discard_pending (04 §6.6). */
+export interface DiscardPendingResult {
+  discarded: boolean
+}
+
 // Locks.
 
 export interface LocksListParams {
@@ -477,6 +482,8 @@ export interface WorkspaceIDParams {
 export interface WorkspaceRefreshParams {
   workspace_id: string
   paths?: string[]
+  /** Every file is hashed again, whatever its size and mtime (04 §4.1). */
+  rehash?: boolean
   op_id: string
 }
 
@@ -531,6 +538,13 @@ export interface BusyDetails {
 
 export interface PathsDetails {
   paths: string[]
+}
+
+/** The details of PENDING_COMMIT: the commit that the server has not confirmed (04 §6.6). */
+export interface PendingCommitDetails {
+  message: string
+  paths: string[]
+  reason: string
 }
 
 export interface CertUntrustedDetails {

@@ -59,7 +59,7 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 		if c.Op != nil {
 			progress = c.Op.Report
 		}
-		return rpcproto.Empty{}, r.Refresh(c.Context, p.WorkspaceID, p.Paths, progress)
+		return rpcproto.Empty{}, r.Refresh(c.Context, p.WorkspaceID, p.Paths, p.Rehash, progress)
 	})
 	s.Handle(rpcproto.MethodStatusGet, func(c *rpc.Call) (any, error) {
 		var p rpcproto.StatusParams
@@ -103,6 +103,13 @@ func (r *Registry) RegisterMethods(s *rpc.Server) {
 			opID, progress = c.Op.ID, c.Op.Report
 		}
 		return r.Commit(c.Context, p, opID, progress)
+	})
+	s.Handle(rpcproto.MethodCommitDiscardPending, func(c *rpc.Call) (any, error) {
+		var p rpcproto.WorkspaceIDParams
+		if err := c.Params(&p); err != nil {
+			return nil, err
+		}
+		return r.DiscardPending(c.Context, p)
 	})
 	s.Handle(rpcproto.MethodLocksList, func(c *rpc.Call) (any, error) {
 		var p rpcproto.LocksListParams

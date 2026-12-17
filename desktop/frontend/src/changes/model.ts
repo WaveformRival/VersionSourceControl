@@ -1,6 +1,6 @@
 // What the tab «Изменения» shows and allows (05 §5), apart from the drawing.
 import type { AgentError } from '../api/errors'
-import type { FileStatus, LocalState } from '../api/types'
+import type { FileStatus, LocalState, PendingCommitDetails } from '../api/types'
 
 export const messageLimit = 10_000
 
@@ -217,4 +217,14 @@ export function failureLines(error: AgentError, files: FileStatus[]): FailureLin
     const lock = error.code === 'LOCKED_BY_OTHER' ? lockOf.get(path) : null
     return lock ? { path, owner: { name: lock.owner_name, host: lock.host_name } } : { path }
   })
+}
+
+/**
+ * The commit that the server has not confirmed, of PENDING_COMMIT (04 §6.6):
+ * its description, empty when the journal could not be read.
+ */
+export function pendingCommit(error: AgentError): { message: string } | null {
+  if (error.code !== 'PENDING_COMMIT') return null
+  const { message } = error.details as Partial<PendingCommitDetails>
+  return { message: typeof message === 'string' ? message : '' }
 }

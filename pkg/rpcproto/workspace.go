@@ -139,10 +139,12 @@ type WorkspaceIDParams struct {
 	WorkspaceID string `json:"workspace_id"`
 }
 
-// WorkspaceRefreshParams are the params of workspace.refresh. Without Paths the whole workspace is scanned.
+// WorkspaceRefreshParams are the params of workspace.refresh. Without Paths the
+// whole workspace is scanned; Rehash hashes every file again (04 §4.1 step 3).
 type WorkspaceRefreshParams struct {
 	WorkspaceID string           `json:"workspace_id"`
 	Paths       api.List[string] `json:"paths,omitempty"`
+	Rehash      bool             `json:"rehash,omitempty"`
 	OpID        string           `json:"op_id"`
 }
 

@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -93,7 +94,7 @@ func (r *Registry) Commit(ctx context.Context, p rpcproto.CommitParams, opID str
 	}
 
 	// 1–2. What is on the disk now.
-	if err := w.scanPaths(ctx, scopes, progress, true); err != nil {
+	if err := w.scanPaths(ctx, scopes, progress, scanSpelled); err != nil {
 		return res, err
 	}
 	plan := w.planCommit(scopes, keep, userID)
@@ -412,9 +413,13 @@ func (r *Registry) applyCommit(ctx context.Context, id string, w *Workspace, jou
 	return nil
 }
 
-// settlePending sends again the commit of the journal, if there is one (04
-// §6.6). The caller holds the heavy operation. A commit that the server
-// refuses is forgotten; that is not an error here.
+// settlePending sends again a journaled commit whose outcome is unknown
+// (04 §6.6). While it stays unknown no new commit goes, or the same changes
+// could reach the server twice. When the server cannot be reached, wants a
+// login or its certificate is not trusted, the error is returned as it is: the
+// commit goes again when that passes. Any other failure is PENDING_COMMIT, out
+// of which the user gets by commit.discard_pending. The caller holds the heavy
+// operation.
 func (r *Registry) settlePending(ctx context.Context, id string, w *Workspace, c *serverclient.Client) error {
 	journal, data, ok, err := w.pendingJournal(ctx)
 	if err != nil || !ok {
@@ -422,15 +427,88 @@ func (r *Registry) settlePending(ctx context.Context, id string, w *Workspace, c
 	}
 	var req api.CreateCommitRequest
 	if err := json.Unmarshal(data, &req); err != nil {
-		return fmt.Errorf("decode the journal: %w", err)
+		r.o.Options.Logger.Warn("the journal of the commit cannot be read", "workspace", id, "error", err)
+		return pendingCommit(api.CreateCommitRequest{}, "запись журнала повреждена")
 	}
 	if _, err := r.post(ctx, id, w, c, journal, req); err != nil {
-		if _, _, still, jerr := w.pendingJournal(ctx); jerr != nil || still {
+		_, _, still, jerr := w.pendingJournal(ctx)
+		switch {
+		case jerr != nil || still && unsettled(ctx, err):
 			return err
+		case still:
+			reason := "внутренняя ошибка агента, подробности в его журнале"
+			var e *rpcproto.Error
+			if errors.As(err, &e) {
+				reason = e.Message
+			}
+			r.o.Options.Logger.Warn("the interrupted commit is not confirmed", "workspace", id, "error", err)
+			return pendingCommit(req, reason)
 		}
 		r.o.Options.Logger.Warn("the interrupted commit was refused", "workspace", id, "error", err)
 	}
 	return nil
+}
+
+// unsettled reports whether a failure to send a journaled commit passes by
+// itself: no connection, no login, a certificate to trust, a cancel.
+func unsettled(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return true
+	}
+	switch rpcproto.CodeOf(err) {
+	case rpcproto.CodeServerUnreachable, rpcproto.CodeAuthRequired, rpcproto.CodeCertUntrusted,
+		rpcproto.CodeCertChanged, rpcproto.CodeCanceled:
+		return true
+	}
+	return false
+}
+
+// pendingCommit is the PENDING_COMMIT of the journaled commit req.
+func pendingCommit(req api.CreateCommitRequest, reason string) error {
+	list := api.List[string]{}
+	seen := map[string]bool{}
+	for _, ch := range req.Changes {
+		if !seen[ch.Path] {
+			seen[ch.Path] = true
+			list = append(list, ch.Path)
+		}
+	}
+	return rpcproto.NewError(rpcproto.CodePendingCommit, "Предыдущий коммит не подтверждён сервером ("+reason+
+		"). Новый коммит не отправлен. Откройте AVCS Desktop, чтобы повторить или забыть неподтверждённый коммит").
+		WithDetails(map[string]any{"message": req.Message, "paths": list, "reason": reason})
+}
+
+// DiscardPending forgets the journaled commit whose outcome is unknown, as the
+// user decides (commit.discard_pending, 04 §6.6). The files and the model stay:
+// the changes go with a new commit, and if the server took the commit after
+// all, its event brings it as incoming and the scan takes the files as
+// received (§4.1 step 6).
+func (r *Registry) DiscardPending(ctx context.Context, p rpcproto.WorkspaceIDParams) (rpcproto.DiscardPendingResult, error) {
+	var res rpcproto.DiscardPendingResult
+	w, err := r.Get(p.WorkspaceID)
+	if err != nil {
+		return res, err
+	}
+	release, err := w.Begin(rpcproto.MethodCommitDiscardPending, uuid.NewString())
+	if err != nil {
+		return res, err
+	}
+	defer release()
+	journal, data, ok, err := w.pendingJournal(ctx)
+	if err != nil || !ok {
+		return res, err
+	}
+	w.Update(func(tx *Tx) { tx.DropJournal(journal) })
+	if err := w.Flush(context.WithoutCancel(ctx)); err != nil {
+		return res, err
+	}
+	var req api.CreateCommitRequest
+	if json.Unmarshal(data, &req) != nil {
+		req.RequestID = "unreadable"
+	}
+	r.o.Options.Logger.Warn("the unconfirmed commit is forgotten", "workspace", p.WorkspaceID, "request_id", req.RequestID)
+	res.Discarded = true
+	return res, nil
 }
 
 // recoverPending is settlePending when the server answers again.

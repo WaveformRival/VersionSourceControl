@@ -174,7 +174,7 @@ func (r *Registry) ReleaseLocks(ctx context.Context, p rpcproto.LocksReleasePara
 	// 1. What is on the disk now: the watcher may be behind.
 	scopes := make([]string, len(list))
 	copy(scopes, list)
-	if err := w.scanPaths(ctx, scopes, func(rpcproto.Progress) {}, true); err != nil {
+	if err := w.scanPaths(ctx, scopes, func(rpcproto.Progress) {}, scanSpelled); err != nil {
 		return res, err
 	}
 	if !p.AllowModified {

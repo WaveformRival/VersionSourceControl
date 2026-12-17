@@ -243,7 +243,7 @@ func (r *Registry) ExportRevision(ctx context.Context, p rpcproto.ExportRevision
 	if versioned == "" {
 		return res, setReadOnly(dest, true)
 	}
-	if err := w.scanPaths(ctx, []string{diskSpelling(w.root, versioned)}, nil, true); err != nil {
+	if err := w.scanPaths(ctx, []string{diskSpelling(w.root, versioned)}, nil, scanSpelled); err != nil {
 		return res, err
 	}
 	r.changed(ctx, p.WorkspaceID, []string{versioned}, rpcproto.ReasonRevert)

@@ -20,6 +20,7 @@ import commitParamsJson from '../../../../pkg/rpcproto/testdata/rpc/commit_param
 import commitResultJson from '../../../../pkg/rpcproto/testdata/rpc/commit_result.json'
 import commitResultNothingJson from '../../../../pkg/rpcproto/testdata/rpc/commit_result_nothing.json'
 import diagnosticsParamsJson from '../../../../pkg/rpcproto/testdata/rpc/diagnostics_params.json'
+import discardPendingResultJson from '../../../../pkg/rpcproto/testdata/rpc/discard_pending_result.json'
 import emptyJson from '../../../../pkg/rpcproto/testdata/rpc/empty.json'
 import endpointJson from '../../../../pkg/rpcproto/testdata/rpc/endpoint.json'
 import errorJson from '../../../../pkg/rpcproto/testdata/rpc/error.json'
@@ -51,6 +52,7 @@ import locksResultJson from '../../../../pkg/rpcproto/testdata/rpc/locks_result.
 import opCancelParamsJson from '../../../../pkg/rpcproto/testdata/rpc/op_cancel_params.json'
 import opsResultJson from '../../../../pkg/rpcproto/testdata/rpc/ops_result.json'
 import pathsDetailsJson from '../../../../pkg/rpcproto/testdata/rpc/paths_details.json'
+import pendingCommitDetailsJson from '../../../../pkg/rpcproto/testdata/rpc/pending_commit_details.json'
 import pathsParamsJson from '../../../../pkg/rpcproto/testdata/rpc/paths_params.json'
 import progressJson from '../../../../pkg/rpcproto/testdata/rpc/progress.json'
 import reposBranchesParamsJson from '../../../../pkg/rpcproto/testdata/rpc/repos_branches_params.json'
@@ -102,6 +104,7 @@ import type {
   CommitResult,
   ConnectionEvent,
   DiagnosticsParams,
+  DiscardPendingResult,
   Empty,
   Endpoint,
   ExportRevisionParams,
@@ -124,6 +127,7 @@ import type {
   OpFinishedEvent,
   OpsResult,
   PathsDetails,
+  PendingCommitDetails,
   PathsParams,
   Progress,
   ReposBranchesParams,
@@ -200,6 +204,7 @@ const checked: Record<string, unknown> = {
   commit_result: golden<CommitResult>()(commitResultJson),
   commit_result_nothing: golden<CommitResult>()(commitResultNothingJson),
   diagnostics_params: golden<DiagnosticsParams>()(diagnosticsParamsJson),
+  discard_pending_result: golden<DiscardPendingResult>()(discardPendingResultJson),
   empty: golden<Empty>()(emptyJson),
   endpoint: golden<Endpoint>()(endpointJson),
   error: golden<AgentErrorBody>()(errorJson),
@@ -232,6 +237,7 @@ const checked: Record<string, unknown> = {
   ops_result: golden<OpsResult>()(opsResultJson),
   paths_details: golden<PathsDetails>()(pathsDetailsJson),
   paths_params: golden<PathsParams>()(pathsParamsJson),
+  pending_commit_details: golden<PendingCommitDetails>()(pendingCommitDetailsJson),
   progress: golden<Progress>()(progressJson),
   repos_branches_params: golden<ReposBranchesParams>()(reposBranchesParamsJson),
   repos_result: golden<ReposResult>()(reposResultJson),

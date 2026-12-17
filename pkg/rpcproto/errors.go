@@ -30,6 +30,7 @@ const (
 	CodeCanceled              = "CANCELLED" //nolint:misspell // the spelling is part of the contract (04 §13)
 	CodeRootNotEmpty          = "ROOT_NOT_EMPTY"
 	CodeRootOverlaps          = "ROOT_OVERLAPS_WORKSPACE"
+	CodePendingCommit         = "PENDING_COMMIT"
 	CodeInternal              = "INTERNAL"
 )
 
@@ -39,7 +40,7 @@ var agentCodes = []string{
 	CodePathOutsideWorkspace, CodeWorkspaceBusy, CodeServerUnreachable, CodeAuthRequired,
 	CodeCertUntrusted, CodeCertChanged, CodeConflictsPresent, CodeLocalChangesPresent,
 	CodeNothingToCommit, CodeFileInUse, CodeFileChangedDuringSend, CodeCanceled,
-	CodeRootNotEmpty, CodeRootOverlaps, CodeInternal,
+	CodeRootNotEmpty, CodeRootOverlaps, CodePendingCommit, CodeInternal,
 }
 
 // Codes returns every code that a client can receive: the server codes of
@@ -144,6 +145,15 @@ type BusyDetails struct {
 // FILE_IN_USE and others that list paths.
 type PathsDetails struct {
 	Paths api.List[string] `json:"paths"`
+}
+
+// PendingCommitDetails are the details of PENDING_COMMIT: the journaled commit
+// that the server has not confirmed, and why (04 §6.6). Message and Paths are
+// empty when the record of the journal cannot be read.
+type PendingCommitDetails struct {
+	Message string           `json:"message"`
+	Paths   api.List[string] `json:"paths"`
+	Reason  string           `json:"reason"`
 }
 
 // CertUntrustedDetails are the details of CERT_UNTRUSTED.

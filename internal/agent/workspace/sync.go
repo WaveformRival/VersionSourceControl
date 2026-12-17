@@ -109,7 +109,7 @@ func (r *Registry) syncHeld(ctx context.Context, w *Workspace, p rpcproto.SyncPa
 	}
 
 	// What is on the disk now decides what may be overwritten.
-	if err := w.scanPaths(ctx, scopes, progress, true); err != nil {
+	if err := w.scanPaths(ctx, scopes, progress, scanSpelled); err != nil {
 		return s.res, err
 	}
 	items := w.planItems(scopes, target)

@@ -133,7 +133,7 @@ type Workspace struct {
 2. Каталог, попадающий под ignore, пропускается (`SkipDir`), **если** под ним нет отслеживаемых файлов. Это проверяется по отсортированному срезу `have`-путей через бинарный поиск префикса.
 3. Для каждого обычного файла:
    - путь валидируется (02 §2.1). Невалидный путь, символическая ссылка или reparse point не отслеживаются и попадают в `problems` (`invalid_path`, `symlink`);
-   - если `size` и `mtime` совпадают с `FileRec` и `DiskBlob != nil && !DiskRacy`, хеш не пересчитывается;
+   - если `size` и `mtime` совпадают с `FileRec` и `DiskBlob != nil && !DiskRacy`, хеш не пересчитывается. Исключение — `workspace.refresh` с `rehash: true`: тогда хеш пересчитывается у каждого файла области. Так проверяют рабочую копию после сбоя питания или порчи диска, которые не меняют размер и `mtime`;
    - иначе файл ставится в очередь хеширования (пул из `min(4, NumCPU)` воркеров, буфер 1 MiB, потоковый BLAKE3).
 4. **Правило racy-файла**: если `now − mtime < 2 s`, то после хеширования ставится `DiskRacy = true`, и на следующем проходе файл будет пересчитан.
 5. Файлы, которые были в `files` с `DiskSize != nil`, но не встретились при обходе, получают `DiskSize = nil` и `DiskBlob = nil`.
@@ -246,7 +246,7 @@ type Workspace struct {
    1. `POST /blobs/manifests` пакетами по 500.
    2. Мелкие чанки (stored ≤ 1 MiB) группируются в `batch-download` до 32 MiB, крупные скачиваются по одному через `GET /chunks/{h}`.
    3. Каждый чанк проверяется: `BLAKE3(decode) == h`.
-   4. Сборка файла: `.avcs/tmp/<uuid>` пишется **строго по порядку чанков** через буфер переупорядочивания (до 8 чанков на файл), параллельно считается потоковый BLAKE3. Итог должен совпасть с blob, иначе `HASH_MISMATCH` и повтор файла один раз.
+   4. Сборка файла: `.avcs/tmp/<uuid>` пишется **строго по порядку чанков** через буфер переупорядочивания (до 8 чанков на файл), параллельно считается потоковый BLAKE3. Итог должен совпасть с blob, иначе `HASH_MISMATCH` и повтор файла один раз. Перед закрытием данные временного файла сбрасываются на диск (`File.Sync`, то есть `FlushFileBuffers`). Без этого после сбоя питания переименование (метаданные NTFS журналируются) может сохраниться, а содержимое — нет, и сканирование по размеру и `mtime` подмены не заметит.
    5. Установка: если у целевого файла стоит read-only, снять его. Затем `windows.MoveFileEx(tmp, dst, MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)`. Родительские каталоги создаются заранее.
    6. Ошибки `ERROR_SHARING_VIOLATION`, `ERROR_ACCESS_DENIED`, `ERROR_LOCK_VIOLATION` повторяются 3 раза с паузой 200 мс. Если не помогло, временный файл удаляется, в отчёт пишется `FILE_IN_USE` с путём, операция продолжается с другими файлами.
    7. После установки: `Have := цель`, обновить `Disk*` по `Stat`, применить правило read-only (§7).
@@ -314,10 +314,12 @@ type Workspace struct {
   После обоих вариантов `conflict = NULL`. «Сервер» — это `server_blob` и `server_commit` из `ConflictInfo`; если голова с тех пор ушла вперёд, берётся текущий `head`.
 
 ### 6.6. Восстановление после сбоя
-- **Коммит**: если при открытии в `journal` есть запись, повторить `POST /commits` с тем же телом.
+- **Коммит**: если в `journal` есть запись, повторить `POST /commits` с тем же телом. Это делается при открытии, когда сервер становится онлайн, и в начале каждого `commit.create`: пока запись есть, новый коммит не отправляется, иначе те же изменения могли бы попасть на сервер дважды.
   - `201` или `200` (дубликат) → применить §6.3, шаг 9.
-  - `409` → удалить запись (коммит не состоялся).
-  - Сеть недоступна → оставить запись и повторить, когда сервер станет онлайн.
+  - `409` или другой отказ `4xx`, кроме `401` → удалить запись (коммит не состоялся).
+  - Сеть недоступна, нужен вход, не принят сертификат или операция отменена (`SERVER_UNREACHABLE`, `AUTH_REQUIRED`, `CERT_*`, `CANCELLED`) → оставить запись и повторить, когда сервер станет онлайн. `commit.create` возвращает эту ошибку как есть.
+  - Повтор не удался по другой причине (`5xx`, ответ не разобран, запись журнала не читается) → запись остаётся, а `commit.create` возвращает `PENDING_COMMIT` с `details: {message, paths, reason}`: описание и пути неподтверждённого коммита (пустые, если запись не читается) и текст причины.
+  - `commit.discard_pending {workspace_id}` → `{discarded: bool}` удаляет запись журнала по решению пользователя. Это тяжёлая операция рабочей копии (`WORKSPACE_BUSY`, если идёт другая). Файлы и модель не меняются: изменения остаются локальными и отправляются новым коммитом. Если сервер всё же принял коммит, он придёт как входящий, и правило самовосстановления (§4.1, п. 6) совместит его с файлами на диске. Метод доступен только `desktop` и `dev` (§11.5).
 - **Sync**: журнала нет. Целостность обеспечивают атомарный rename и правило самовосстановления (§4.1, п. 6). Осиротевшие файлы в `.avcs/tmp` удаляются при открытии.
 
 ### 6.7. Ветки
@@ -437,7 +439,7 @@ type Workspace struct {
 | `notification` | `{kind: "commit\|lock_forced\|branch_deleted\|sync_failed", title, text, workspace_id?}` |
 
 ### 11.5. Клиенты
-Первым запросом на соединении можно отправить `agent.hello {client: "desktop"|"ue-plugin"|"dev", client_version}`. Методы `agent.shutdown`, `server.call` и `agent.settings.set` доступны только для `desktop` и `dev`, иначе `NOT_ALLOWED_FOR_CLIENT`.
+Первым запросом на соединении можно отправить `agent.hello {client: "desktop"|"ue-plugin"|"dev", client_version}`. Методы `agent.shutdown`, `server.call`, `agent.settings.set` и `commit.discard_pending` доступны только для `desktop` и `dev`, иначе `NOT_ALLOWED_FOR_CLIENT`.
 
 ## 12. Методы
 
@@ -462,13 +464,14 @@ type Workspace struct {
 | `workspace.create` | §6.1 | `WorkspaceInfo` | ✔ |
 | `workspace.find` | `{path}` | `WorkspaceInfo` или `WORKSPACE_NOT_FOUND` | |
 | `workspace.info` | `{workspace_id}` | `WorkspaceInfo` | |
-| `workspace.refresh` | `{workspace_id, paths?}` | `{}` | ✔ |
+| `workspace.refresh` | `{workspace_id, paths?, rehash?: false}` (§4.1, п. 3) | `{}` | ✔ |
 | `workspace.remove` | `{workspace_id, delete_files: false}` | `{}` (удаляет `.avcs`, снимает регистрацию; файлы при `delete_files`) | |
 | `status.get` | `{workspace_id, paths, recursive?: true, only_interesting?: false, include_history?: false, history_limit?: 50}` | `{files: [FileStatus], history?: {<path>: [Revision]}}` | |
 | `changes.list` | `{workspace_id}` | `{changes: [FileStatus], excluded: [FileStatus], conflicts: [FileStatus]}` | |
 | `incoming.list` | `{workspace_id}` | `{head_commit, items: [{path, action, size, commit_id, conflict}]}` | |
 | `sync.run` | §6.2 | `SyncResult` | ✔ |
 | `commit.create` | §6.3 | `CommitResult` | ✔ |
+| `commit.discard_pending` | `{workspace_id}` (§6.6) | `{discarded: bool}` | |
 | `locks.list` / `locks.acquire` / `locks.release` | §6.4 | `{locks}` / `{locks}` / `{released, not_owned}` | |
 | `changes.revert` | §6.5 | `{reverted, failed}` | ✔ |
 | `changes.exclude` / `changes.include` | `{workspace_id, paths}` | `{}` | |
@@ -501,6 +504,7 @@ type Workspace struct {
 
 ## 13. Коды ошибок агента
 К серверным кодам (03 §2), которые передаются как есть, добавляются:
-`INVALID_PARAMS`, `UNKNOWN_METHOD`, `NOT_ALLOWED_FOR_CLIENT`, `WORKSPACE_NOT_FOUND`, `PATH_OUTSIDE_WORKSPACE`, `WORKSPACE_BUSY`, `SERVER_UNREACHABLE`, `AUTH_REQUIRED`, `CERT_UNTRUSTED`, `CERT_CHANGED`, `CONFLICTS_PRESENT`, `LOCAL_CHANGES_PRESENT`, `NOTHING_TO_COMMIT`, `FILE_IN_USE`, `FILE_CHANGED_DURING_UPLOAD`, `CANCELLED`, `ROOT_NOT_EMPTY`, `ROOT_OVERLAPS_WORKSPACE`, `INTERNAL`.
+`INVALID_PARAMS`, `UNKNOWN_METHOD`, `NOT_ALLOWED_FOR_CLIENT`, `WORKSPACE_NOT_FOUND`, `PATH_OUTSIDE_WORKSPACE`, `WORKSPACE_BUSY`, `SERVER_UNREACHABLE`, `AUTH_REQUIRED`, `CERT_UNTRUSTED`, `CERT_CHANGED`, `CONFLICTS_PRESENT`, `LOCAL_CHANGES_PRESENT`, `NOTHING_TO_COMMIT`, `FILE_IN_USE`, `FILE_CHANGED_DURING_UPLOAD`, `CANCELLED`, `ROOT_NOT_EMPTY`, `ROOT_OVERLAPS_WORKSPACE`, `PENDING_COMMIT`, `INTERNAL`.
+`PENDING_COMMIT` (§6.6) несёт `details: {message, paths, reason}`.
 К `RATE_LIMITED` агент добавляет `details {retry_after_sec}` из заголовка `Retry-After`: Desktop показывает, через сколько минут повторить.
 Коды `NOT_AT_HEAD` и `OUT_OF_DATE` агент возвращает и сам, по результатам локальной проверки. Тогда в `details` лежит `{paths: [...]}`.

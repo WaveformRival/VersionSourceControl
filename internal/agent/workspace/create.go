@@ -342,7 +342,7 @@ func (r *Registry) CreateCopy(ctx context.Context, p rpcproto.WorkspaceCreatePar
 				return res, err
 			}
 		}
-		if err := w.scanPaths(ctx, nil, progress, false); err != nil {
+		if err := w.scanPaths(ctx, nil, progress, 0); err != nil {
 			return res, err
 		}
 		w.takeHead()

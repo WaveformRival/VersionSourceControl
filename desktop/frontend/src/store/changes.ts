@@ -20,8 +20,12 @@ export interface Failure {
   code: string
   text: string
   lines: FailureLine[]
+  /** What else to say under the title. */
+  note?: string
   /** «Получить и повторить» of OUT_OF_DATE. */
   retry?: () => void
+  /** «Забыть коммит» of PENDING_COMMIT (05 §5). */
+  forget?: () => void
 }
 
 export const emptyDraft: Draft = {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 
 	"avcs/internal/clock"
 	"avcs/internal/server/chunks"
@@ -37,6 +38,8 @@ type Service struct {
 	db     *db.DB
 	clk    clock.Clock
 	chunks *chunks.Store
+
+	beforeInsert func() // a test hook: runs after the hash, before the transaction
 }
 
 // New creates the Service.
@@ -184,6 +187,9 @@ func (s *Service) register(ctx context.Context, repo chunks.Repo, b api.Blob, li
 		return false, apierr.NewHashMismatch(b.Hash)
 	}
 
+	if s.beforeInsert != nil {
+		s.beforeInsert()
+	}
 	created := false
 	err = s.db.WriteTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
@@ -210,9 +216,44 @@ func (s *Service) register(ctx context.Context, repo chunks.Repo, b api.Blob, li
 				return fmt.Errorf("insert chunk %d of blob %s: %w", i, b.Hash, err)
 			}
 		}
-		return nil
+		// GC may have deleted a chunk since the check above: under the write
+		// lock its row is checked again, so blob_chunks never names a chunk
+		// that is gone (02 §11).
+		return lostChunks(ctx, tx, repo, b.Hash)
 	})
 	return created, err
+}
+
+// lostChunks returns CHUNK_MISSING when a chunk of the blob has no row.
+func lostChunks(ctx context.Context, tx *sql.Tx, repo chunks.Repo, blob hash.Hash) error {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT DISTINCT bc.chunk_hash FROM blob_chunks bc
+		  WHERE bc.repo_id = ? AND bc.blob_hash = ?
+		    AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.repo_id = bc.repo_id AND c.hash = bc.chunk_hash)`, repo.ID, blob[:])
+	if err != nil {
+		return fmt.Errorf("check the chunks of blob %s: %w", blob, err)
+	}
+	defer rows.Close() //nolint:errcheck // a read-only cursor; the error of the iteration is checked below
+	var lost []hash.Hash
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return fmt.Errorf("check the chunks of blob %s: %w", blob, err)
+		}
+		var h hash.Hash
+		if len(raw) != len(h) {
+			return fmt.Errorf("blob %s names a chunk hash of %d bytes", blob, len(raw))
+		}
+		copy(h[:], raw)
+		lost = append(lost, h)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("check the chunks of blob %s: %w", blob, err)
+	}
+	if len(lost) > 0 {
+		return apierr.NewChunkMissing(lost)
+	}
+	return nil
 }
 
 // hashChunks returns the BLAKE3 of the unpacked chunks one after another. A
@@ -229,6 +270,10 @@ func (s *Service) hashChunks(ctx context.Context, repo chunks.Repo, infos []chun
 		defer close(ch)
 		for _, in := range infos {
 			raw, err := s.chunks.ReadRaw(repo, in)
+			if errors.Is(err, fs.ErrNotExist) {
+				// GC removed it after the check: the client uploads it again.
+				err = apierr.NewChunkMissing([]hash.Hash{in.Hash})
+			}
 			select {
 			case ch <- item{raw, err}:
 			case <-ctx.Done():

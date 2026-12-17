@@ -75,6 +75,8 @@ type Store struct {
 	sem     chan struct{}
 	writers chan struct{}       // the slots of batchWriters
 	locks   [stripes]sync.Mutex // one per first byte of the hash: they serialize the rename of one chunk
+
+	beforeInsert func() // a test hook: runs after the files are written, before their rows
 }
 
 // New creates the Store and the temporary directory.
@@ -185,13 +187,23 @@ func (s *Store) writeFile(ctx context.Context, repo Repo, h hash.Hash, stored []
 	if ok, err := s.have(ctx, repo, h); err != nil || ok {
 		return errors.Join(err, removeQuiet(tmp))
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
-		return errors.Join(fmt.Errorf("create the directory of chunk %s: %w", h, err), removeQuiet(tmp))
-	}
-	if err := os.Rename(tmp, dest); err != nil {
+	// fsck --fix removes empty directories: one may go between MkdirAll and
+	// Rename, and then both are done again.
+	for try := 0; ; try++ {
+		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
+			return errors.Join(fmt.Errorf("create the directory of chunk %s: %w", h, err), removeQuiet(tmp))
+		}
+		err := os.Rename(tmp, dest)
+		if err == nil {
+			return nil
+		}
+		if try == 0 && errors.Is(err, fs.ErrNotExist) {
+			if _, serr := os.Stat(tmp); serr == nil {
+				continue
+			}
+		}
 		return errors.Join(fmt.Errorf("move chunk %s into place: %w", h, err), removeQuiet(tmp))
 	}
-	return nil
 }
 
 func removeQuiet(path string) error {
@@ -220,13 +232,28 @@ func writeSynced(path string, data []byte) (err error) {
 	return f.Sync()
 }
 
-// insert adds the rows and returns how many were new.
+// insert adds the rows of the chunks whose files are in place and returns how
+// many were new. The files are checked under the write lock, the lock under
+// which GC and fsck --fix remove files (02 §11): so a row never goes without
+// its file. A file removed after it was written leaves no row, and the upload
+// ends with UNAVAILABLE, which the client repeats; the other rows stay.
 func (s *Store) insert(ctx context.Context, repo Repo, infos []Info) (int, error) {
+	if s.beforeInsert != nil {
+		s.beforeInsert()
+	}
 	created := 0
+	var lost []hash.Hash
 	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
-		created = 0
+		created, lost = 0, lost[:0]
 		now := db.FormatTime(s.clk.Now())
 		for _, in := range infos {
+			switch _, err := os.Stat(s.Path(repo.UUID, in.Hash)); {
+			case errors.Is(err, fs.ErrNotExist):
+				lost = append(lost, in.Hash)
+				continue
+			case err != nil:
+				return fmt.Errorf("stat chunk %s: %w", in.Hash, err)
+			}
 			res, err := tx.ExecContext(ctx,
 				`INSERT OR IGNORE INTO chunks (repo_id, hash, raw_size, stored_size, compression, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 				repo.ID, in.Hash[:], in.RawSize, in.StoredSize, in.Compression, now)
@@ -241,6 +268,10 @@ func (s *Store) insert(ctx context.Context, repo Repo, infos []Info) (int, error
 		}
 		return nil
 	})
+	if err == nil && len(lost) > 0 {
+		err = fmt.Errorf("the file of chunk %s (and %d more) was removed by a maintenance job during the upload: %w",
+			lost[0], len(lost)-1, apierr.NewUnavailable())
+	}
 	return created, err
 }
 

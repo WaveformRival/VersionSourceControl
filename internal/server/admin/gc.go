@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"time"
 
 	"avcs/internal/server/db"
@@ -22,6 +23,9 @@ const (
 	LoginAttemptsAge   = 30 * 24 * time.Hour
 	ExpiredTokenAge    = 30 * 24 * time.Hour
 	gcBatch            = 1000
+	// gcFileBatch is how many chunk files one write transaction removes: the
+	// writers of the server wait for it.
+	gcFileBatch = 100
 )
 
 type chunkRef struct {
@@ -59,34 +63,28 @@ func (s *Service) GC(ctx context.Context) (api.Object, error) {
 
 	// 2. Chunks without a blob, a day old: rows first, files after.
 	var chunkCount, freed, fileErrors int64
+	cut := now.Add(-OrphanChunkAge)
 	for {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		batch, err := s.orphanChunks(ctx, now.Add(-OrphanChunkAge))
+		batch, err := s.orphanChunks(ctx, cut)
 		if err != nil {
 			return res, err
 		}
 		if len(batch) == 0 {
 			break
 		}
-		gone, err := s.deleteChunkRows(ctx, batch)
+		gone, err := s.deleteChunkRows(ctx, batch, cut)
 		if err != nil {
 			return res, err
 		}
-		for _, c := range gone {
-			// A chunk that was uploaded again meanwhile has its row back: its file stays.
-			if back, err := s.hasRow(ctx, c); err != nil {
+		for part := range slices.Chunk(gone, gcFileBatch) {
+			n, size, errs, err := s.removeChunkFiles(ctx, part)
+			chunkCount, freed, fileErrors = chunkCount+n, freed+size, fileErrors+errs
+			if err != nil {
 				return res, err
-			} else if back {
-				continue
 			}
-			if err := os.Remove(s.chunks.Path(c.uuid, c.hash)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				fileErrors++
-				s.log.Warn("gc: a chunk file was not removed (fsck --fix removes it)", "chunk", c.hash.String(), "error", err)
-			}
-			chunkCount++
-			freed += c.size
 		}
 	}
 	res["chunks_deleted"] = chunkCount
@@ -152,16 +150,17 @@ func (s *Service) orphanChunks(ctx context.Context, before time.Time) ([]chunkRe
 	return out, nil
 }
 
-// deleteChunkRows deletes the rows that are still orphans and returns them.
-func (s *Service) deleteChunkRows(ctx context.Context, batch []chunkRef) ([]chunkRef, error) {
+// deleteChunkRows deletes the rows that are still old orphans and returns them.
+func (s *Service) deleteChunkRows(ctx context.Context, batch []chunkRef, before time.Time) ([]chunkRef, error) {
 	var gone []chunkRef
+	cut := db.FormatTime(before)
 	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
 		gone = gone[:0]
 		for _, c := range batch {
 			// The check again: a blob may have been registered since the SELECT.
 			r, err := tx.ExecContext(ctx,
-				`DELETE FROM chunks WHERE repo_id = ? AND hash = ? AND NOT EXISTS
-				   (SELECT 1 FROM blob_chunks b WHERE b.repo_id = chunks.repo_id AND b.chunk_hash = chunks.hash)`, c.repoID, c.hash[:])
+				`DELETE FROM chunks WHERE repo_id = ? AND hash = ? AND created_at < ? AND NOT EXISTS
+				   (SELECT 1 FROM blob_chunks b WHERE b.repo_id = chunks.repo_id AND b.chunk_hash = chunks.hash)`, c.repoID, c.hash[:], cut)
 			if err != nil {
 				return fmt.Errorf("delete the row of chunk %s: %w", c.hash, err)
 			}
@@ -176,16 +175,33 @@ func (s *Service) deleteChunkRows(ctx context.Context, batch []chunkRef) ([]chun
 	return gone, err
 }
 
-func (s *Service) hasRow(ctx context.Context, c chunkRef) (bool, error) {
-	var one int
-	err := s.db.Read(ctx).QueryRowContext(ctx, `SELECT 1 FROM chunks WHERE repo_id = ? AND hash = ?`, c.repoID, c.hash[:]).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("check the row of chunk %s: %w", c.hash, err)
-	}
-	return true, nil
+// removeChunkFiles removes the files of chunks whose rows are deleted. It
+// holds the write lock, shared by all processes, and checks each row again
+// under it (02 §11): a chunk uploaded since has its row back and keeps its
+// file, and an upload that has written the file but not yet its row finds
+// the file gone when it inserts the row, and is repeated. n counts the
+// chunks that stay deleted.
+func (s *Service) removeChunkFiles(ctx context.Context, part []chunkRef) (n, freed, fileErrors int64, err error) {
+	err = s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		n, freed, fileErrors = 0, 0, 0
+		for _, c := range part {
+			var one int
+			switch err := tx.QueryRowContext(ctx, `SELECT 1 FROM chunks WHERE repo_id = ? AND hash = ?`, c.repoID, c.hash[:]).Scan(&one); {
+			case err == nil:
+				continue // uploaded again meanwhile
+			case !errors.Is(err, sql.ErrNoRows):
+				return fmt.Errorf("check the row of chunk %s: %w", c.hash, err)
+			}
+			if err := os.Remove(s.chunks.Path(c.uuid, c.hash)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				fileErrors++
+				s.log.Warn("gc: a chunk file was not removed (fsck --fix removes it)", "chunk", c.hash.String(), "error", err)
+			}
+			n++
+			freed += c.size
+		}
+		return nil
+	})
+	return n, freed, fileErrors, err
 }
 
 func toHash(b []byte) (hash.Hash, error) {

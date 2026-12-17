@@ -2,11 +2,13 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -59,7 +61,7 @@ func (s *Service) Fsck(ctx context.Context, o FsckOptions) (api.Object, error) {
 		checked                      int64
 		missing, corrupt, extraFiles []string
 		extraCount, removed          int64
-		strays                       []string
+		strays                       []stray
 		known                        = map[string]map[string]struct{}{} // uuid → hex of the chunks that have a row
 	)
 	add := func(list *[]string, v string) {
@@ -134,29 +136,40 @@ func (s *Service) Fsck(ctx context.Context, o FsckOptions) (api.Object, error) {
 		if rerr != nil {
 			return rerr
 		}
-		parts := strings.Split(filepath.ToSlash(rel), "/")
+		rel = filepath.ToSlash(rel)
+		parts := strings.Split(rel, "/")
 		if len(parts) == 4 {
 			if _, ok := known[parts[0]][parts[3]]; ok {
 				return nil
 			}
 		}
-		extraCount++
-		add(&extraFiles, filepath.ToSlash(rel))
-		strays = append(strays, p)
+		strays = append(strays, stray{path: p, rel: rel})
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("walk %s: %w", objects, err)
 	}
+	if s.afterWalk != nil {
+		s.afterWalk()
+	}
+	// The server may be running: a chunk uploaded during the walk has its
+	// row now. Each file is checked again, and --fix removes it under the
+	// write lock, as GC does (02 §11).
+	var extra []stray
 	if o.Fix {
 		// Removed after the walk: the walk must not change the tree it reads.
-		for _, p := range strays {
-			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return nil, fmt.Errorf("remove %s: %w", p, err)
-			}
-			removed++
+		if extra, removed, err = s.removeStrays(ctx, strays); err == nil {
+			pruneEmptyDirs(objects)
 		}
-		pruneEmptyDirs(objects)
+	} else {
+		extra, err = s.keepStrays(ctx, s.db.Read(ctx), strays)
+	}
+	if err != nil {
+		return nil, err
+	}
+	extraCount = int64(len(extra))
+	for _, st := range extra {
+		add(&extraFiles, st.rel)
 	}
 
 	sort.Strings(missing)
@@ -171,6 +184,94 @@ func (s *Service) Fsck(ctx context.Context, o FsckOptions) (api.Object, error) {
 		return res, ErrProblems
 	}
 	return res, nil
+}
+
+// stray is a file in objects/ that had no row when it was seen.
+type stray struct {
+	path string
+	rel  string // <uuid>/xx/yy/<hash> for a chunk
+}
+
+// rowQuerier is the read pool or a transaction.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// hasRow reports whether the file is a chunk whose row exists now, in any
+// repository, one created during the walk too.
+func hasRow(ctx context.Context, q rowQuerier, st stray) (bool, error) {
+	repoUUID, h, ok := chunkName(st.rel)
+	if !ok {
+		return false, nil // no row can name it
+	}
+	var one int
+	err := q.QueryRowContext(ctx,
+		`SELECT 1 FROM chunks c JOIN repos r ON r.id = c.repo_id WHERE r.uuid = ? AND c.hash = ?`, repoUUID, h[:]).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check the row of %s: %w", st.rel, err)
+	}
+	return true, nil
+}
+
+// chunkName parses <uuid>/xx/yy/<hash>, the name of a chunk file.
+func chunkName(rel string) (repoUUID string, h hash.Hash, ok bool) {
+	parts := strings.Split(rel, "/")
+	if len(parts) != 4 {
+		return "", h, false
+	}
+	h, err := hash.Parse(parts[3])
+	if err != nil || parts[1] != parts[3][:2] || parts[2] != parts[3][2:4] {
+		return "", h, false
+	}
+	return parts[0], h, true
+}
+
+// keepStrays returns the files that still have no row.
+func (s *Service) keepStrays(ctx context.Context, q rowQuerier, strays []stray) ([]stray, error) {
+	var out []stray
+	for _, st := range strays {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		ok, err := hasRow(ctx, q, st)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			out = append(out, st)
+		}
+	}
+	return out, nil
+}
+
+// removeStrays removes the files that still have no row, gcFileBatch of them
+// in one write transaction. It returns the files without a row and how many
+// of them are gone.
+func (s *Service) removeStrays(ctx context.Context, strays []stray) (extra []stray, removed int64, err error) {
+	for part := range slices.Chunk(strays, gcFileBatch) {
+		var gone []stray
+		err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+			var err error
+			if gone, err = s.keepStrays(ctx, tx, part); err != nil {
+				return err
+			}
+			for _, st := range gone {
+				if err := os.Remove(st.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return fmt.Errorf("remove %s: %w", st.path, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, removed, err
+		}
+		extra = append(extra, gone...)
+		removed += int64(len(gone))
+	}
+	return extra, removed, nil
 }
 
 func nonNil(v []string) []string {

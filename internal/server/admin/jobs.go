@@ -57,6 +57,8 @@ type Service struct {
 	mu      sync.Mutex
 	runners map[api.JobKind]Runner
 	wg      sync.WaitGroup
+
+	afterWalk func() // a test hook: runs in fsck after the walk of objects/
 }
 
 // New creates the Service with the runners of gc, fsck (without --deep) and backup (to backup.dest).

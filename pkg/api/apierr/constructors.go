@@ -248,5 +248,6 @@ func NewInternal(requestID string) *Error {
 	return New(Internal, map[string]any{"request_id": requestID})
 }
 
-// NewUnavailable reports that the server is shutting down.
+// NewUnavailable reports that the server is shutting down, or that a
+// maintenance job removed what the request wrote: the request is repeated.
 func NewUnavailable() *Error { return New(Unavailable, nil) }

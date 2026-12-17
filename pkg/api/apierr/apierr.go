@@ -77,7 +77,7 @@ var table = []entry{
 	{ClientTooOld, http.StatusUpgradeRequired, "Версия программы устарела: обновите клиент"},
 	{RateLimited, http.StatusTooManyRequests, "Слишком много попыток, повторите позже"},
 	{Internal, http.StatusInternalServerError, "Внутренняя ошибка сервера"},
-	{Unavailable, http.StatusServiceUnavailable, "Сервер останавливается, повторите попытку позже"},
+	{Unavailable, http.StatusServiceUnavailable, "Сервер временно недоступен, повторите попытку позже"},
 }
 
 func lookup(c Code) (entry, bool) {

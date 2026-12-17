@@ -630,3 +630,9 @@
 - **Поиск движка в `build-plugin.ps1`:** после `-EngineDir` и `LauncherInstalled.dat` смотрятся `HKLM\SOFTWARE\EpicGames\Unreal Engine\<ver>` и `HKCU\SOFTWARE\Epic Games\Unreal Engine\Builds`: файла лаунчера на этом компьютере нет.
 - **Тест `AVCS.Provider.Listed`** лежит в `Private/Tests/` (в списке файлов `06` §2 его нет): он проверяет, что провайдер «AVCS» есть среди модульных функций `SourceControl`, из которых редактор строит список.
 - **Компилятор:** UBT берёт MSVC 14.51 (Visual Studio 2026) и предупреждает, что предпочтителен 14.44. Сборка проходит.
+
+## 2026-12-17 — T5.2: клиент агента (C++)
+
+- **Переменные окружения — как у Go-клиента:** `AVCS_PIPE_NAME`, `AVCS_AGENT_HOME`, `AVCS_NO_AUTOSTART` (`06` §10 называет только `agent-endpoint.json`). Они нужны, чтобы тесты работали с отдельным агентом и не трогали установленный.
+- **Автозапуск проверяется тестом `AVCS.AgentClient.Autostart`** с папкой из `AVCS_TEST_INSTALL_DIR` вместо `InstallDir` из реестра; без переменной тест пропускается. Переменную читает только тест.
+- **Протокол проверяется тестами `AVCS.AgentClient.Protocol.*`** на поддельном pipe: кадры, UTF-8, прогресс, ошибка, таймаут, отмена, отсутствие агента.

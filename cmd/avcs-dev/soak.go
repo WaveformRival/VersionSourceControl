@@ -30,7 +30,7 @@ const soakFiles = 40
 
 type soakOptions struct {
 	server, repo, logins, pin, agentExe, dir, password string
-	clients                                            int
+	clients, files                                     int
 	duration                                           time.Duration
 	seed                                               uint64
 }
@@ -78,11 +78,12 @@ func soakCmd(ctx context.Context, args []string, e env) error {
 		f.IntVar(&o.clients, "clients", 10, "agents")
 		f.DurationVar(&o.duration, "duration", 48*time.Hour, "how long")
 		f.Uint64Var(&o.seed, "seed", 42, "seed")
+		f.IntVar(&o.files, "files", 500, "assets the repository grows to")
 	}, "server", "repo", "logins", "agent", "dir")
 	if err != nil {
 		return err
 	}
-	if o.clients < 1 || o.duration <= 0 {
+	if o.clients < 1 || o.duration <= 0 || o.files < 1 {
 		return errUsage
 	}
 	if o.password = e.getenv(envPassword); o.password == "" {
@@ -225,9 +226,9 @@ func (c *soakClient) newAsset() (string, error) {
 	return path, os.WriteFile(path, data, 0o644) //nolint:gosec // G306: a file of a test working copy
 }
 
-func (c *soakClient) commit(ctx context.Context, path string) error {
+func (c *soakClient) commit(ctx context.Context, paths ...string) error {
 	return c.a.call(ctx, rpcproto.MethodCommitCreate, rpcproto.CommitParams{
-		WorkspaceID: c.ws, Paths: []string{path}, Message: "soak", OpID: opID(),
+		WorkspaceID: c.ws, Paths: paths, Message: "soak", OpID: opID(),
 	}, nil)
 }
 
@@ -267,11 +268,7 @@ func (s *soak) step(ctx context.Context, c *soakClient) bool {
 	case n < 8:
 		name, err = "edit", c.edit(ctx, n < 7)
 	default:
-		var path string
-		if path, err = c.newAsset(); err == nil {
-			err = c.commit(ctx, path)
-		}
-		name = "add"
+		name, err = "add", c.add(ctx, s.o.files)
 	}
 
 	s.mu.Lock()
@@ -312,6 +309,35 @@ func (c *soakClient) edit(ctx context.Context, change bool) error {
 		return err
 	}
 	return c.commit(ctx, path)
+}
+
+// add commits a new asset. A repository with limit assets or more gets it in
+// place of an old one: a run of 48 hours must not fill the disk.
+func (c *soakClient) add(ctx context.Context, limit int) error {
+	if err := c.sync(ctx); err != nil {
+		return err
+	}
+	list, err := genproject.Assets(c.root, 0)
+	if err != nil {
+		return err
+	}
+	var paths []string
+	if len(list) >= limit {
+		victim := filepath.Join(c.root, filepath.FromSlash(list[c.rnd.IntN(len(list))]))
+		lock := rpcproto.LocksAcquireParams{WorkspaceID: c.ws, Paths: []string{victim}}
+		if err := c.a.call(ctx, rpcproto.MethodLocksAcquire, lock, nil); err != nil {
+			return err
+		}
+		if err := os.Remove(victim); err != nil {
+			return err
+		}
+		paths = append(paths, victim)
+	}
+	path, err := c.newAsset()
+	if err != nil {
+		return err
+	}
+	return c.commit(ctx, append(paths, path)...)
 }
 
 // overwrite changes some bytes of a locked, and so writable, file.

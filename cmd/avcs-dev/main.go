@@ -27,7 +27,7 @@ const usage = `usage: avcs-dev <command>
   bench status --ws ID [--runs 20] [--agent avcs-agent.exe]
   bench sync --ws ID
   bench lock --ws ID [--runs 50]
-  soak --server URL --repo R --logins a,b --agent avcs-agent.exe --dir DIR [--clients 10] [--duration 48h] [--pin FP]
+  soak --server URL --repo R --logins a,b --agent avcs-agent.exe --dir DIR [--clients 10] [--duration 48h] [--files 500] [--pin FP]
        the password of the logins is read from AVCS_DEV_PASSWORD
 `
 

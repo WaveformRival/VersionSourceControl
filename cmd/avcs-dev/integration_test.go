@@ -144,11 +144,18 @@ func TestSoak(t *testing.T) {
 	require.NoError(t, err, string(out))
 
 	var rep soakReport
+	dir := filepath.Join(t.TempDir(), "soak")
 	dev(t, &rep, "soak", "--server", "https://"+srv.Addr, "--repo", "villa", "--logins", "admin", "--pin", srv.Pin,
-		"--agent", exe, "--dir", filepath.Join(t.TempDir(), "soak"), "--clients", "2", "--duration", "8s")
+		"--agent", exe, "--dir", dir, "--clients", "2", "--duration", "8s", "--files", "45")
 	require.Equal(t, 2, rep.Clients)
 	require.Zero(t, rep.Errors["INTERNAL"], rep.Errors)
 	require.Zero(t, rep.Errors["TRANSPORT"], rep.Errors)
 	require.Positive(t, rep.Operations["sync"]+rep.Operations["edit"]+rep.Operations["add"])
 	t.Logf("operations %v, errors %v", rep.Operations, rep.Errors)
+	// The repository stops growing at the limit, give or take the clients that
+	// added at the same moment.
+	require.Greater(t, rep.Operations["add"], 10, "the run is too short to reach the limit")
+	left, err := genproject.Assets(filepath.Join(dir, "client00", "ws"), 0)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(left), 50)
 }

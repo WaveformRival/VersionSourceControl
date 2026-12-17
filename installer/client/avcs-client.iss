@@ -1,6 +1,6 @@
 ﻿; The installer of the client (docs/plan/07-security-deploy.md §6).
 ; Built by scripts/build-installer.ps1, which defines Version, Notices, UE55..UE58
-; for the plugins it has and UserGuide when the PDF exists.
+; for the plugins it has, and UserGuide, the PDF of docs/user/user-guide.md.
 #define Root "..\.."
 #ifndef Version
   #define Version "0.0.0-dev"

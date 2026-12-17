@@ -44,9 +44,8 @@ foreach ($ue in ($Plugins -split '\s+' | Where-Object { $_ })) {
 $left = $all | Where-Object { ($Plugins -split '\s+') -notcontains $_ }
 if ($left) { Write-Warning "NOT A RELEASE: no plugin for UE $($left -join ', ')" }
 
-$guide = Join-Path $root 'docs\user\user-guide.pdf'
-if (Test-Path $guide) { $defines += "/DUserGuide=$guide" }
-else { Write-Warning 'NOT A RELEASE: no docs\user\user-guide.pdf (T7.3)' }
+& (Join-Path $PSScriptRoot 'print-guide.ps1') -Source 'docs\user\user-guide.md' -Out 'dist\release\work\user-guide.pdf'
+$defines += "/DUserGuide=$(Join-Path $root 'dist\release\work\user-guide.pdf')"
 
 & $iscc /Qp @defines (Join-Path $root 'installer\client\avcs-client.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }

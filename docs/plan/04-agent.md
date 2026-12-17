@@ -8,7 +8,7 @@
 - Сборка с `-ldflags -H=windowsgui`: окна нет, консоли нет.
 - Флаги командной строки: без флагов — запуск агента; `--version` — напечатать версию; `--shutdown` — подключиться к pipe, вызвать `agent.shutdown` и ждать завершения процесса до 15 секунд (нужен установщику).
 - Переменные окружения для тестов: `AVCS_AGENT_HOME` (вместо `%LOCALAPPDATA%\AVCS`), `AVCS_PIPE_NAME` (вместо имени по SID), `AVCS_CREDS=memory` (токены в памяти, без Credential Manager), `AVCS_NO_AUTOSTART=1`. В проде они не заданы.
-- Автозапуск: значение `AVCSAgent` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"<InstallDir>\avcs-agent.exe"`. Ставит установщик, включает и выключает настройка `autostart`.
+- Автозапуск: значение `AVCSAgent` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"<InstallDir>\avcs-agent.exe"`. Ставит и убирает агент по настройке `autostart`. Флажок установщика передаётся значением `HKCU\Software\AVCS\Autostart` (DWORD 0/1): агент при старте переносит его в настройку и удаляет значение (07 §6).
 - `InstallDir` записывается установщиком в `HKCU\Software\AVCS\InstallDir`. Плагин UE и Desktop находят агент по этому ключу.
 - Запуск:
   1. Создать `%LOCALAPPDATA%\AVCS\{logs,revisions}`.

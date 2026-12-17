@@ -92,3 +92,44 @@ func (r Run) installDir() (string, error) {
 	}
 	return dir, nil
 }
+
+// choiceValue is the check box "start at logon" of the installer (07 §6): a
+// DWORD in InstallKey that the agent moves into its settings.
+const choiceValue = "Autostart"
+
+// Choice is what the installer has left for the agent; nil when nothing.
+func (r Run) Choice() (*bool, error) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, r.InstallKey, registry.QUERY_VALUE)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open the key of the installer: %w", err)
+	}
+	defer func() { _ = k.Close() }() // a read-only handle
+	v, _, err := k.GetIntegerValue(choiceValue)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", choiceValue, err)
+	}
+	on := v != 0
+	return &on, nil
+}
+
+// ClearChoice removes the choice once it is in the settings.
+func (r Run) ClearChoice() error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, r.InstallKey, registry.SET_VALUE)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open the key of the installer: %w", err)
+	}
+	defer func() { _ = k.Close() }() // the value is removed by DeleteValue
+	if err := k.DeleteValue(choiceValue); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", choiceValue, err)
+	}
+	return nil
+}

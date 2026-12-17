@@ -29,3 +29,5 @@ coverage.out
 
 # Written by RunUAT BuildPlugin into the source of the plugin
 ueplugin/*/Config/FilterPlugin.ini
+# Downloaded by hand for the installer.
+/installer/client/redist/

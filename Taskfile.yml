@@ -109,6 +109,14 @@ tasks:
         vars: { UE: '{{.ITEM}}' }
 
   installer:
-    desc: Build everything and run Inno Setup
+    desc: Build the client and run Inno Setup (dist/installer)
+    vars:
+      # A development build may leave a version out: task installer PLUGINS="5.5 5.6 5.7"
+      PLUGINS: '{{.PLUGINS | default "5.5 5.6 5.7 5.8"}}'
     cmds:
-      - echo "not implemented yet"; exit 1
+      - task: build:agent
+      - task: desktop:build
+      - for: { var: PLUGINS }
+        task: plugin:build
+        vars: { UE: '{{.ITEM}}' }
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1 -Version {{.VER}} -Plugins "{{.PLUGINS}}"

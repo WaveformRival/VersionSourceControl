@@ -151,6 +151,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		log.Error("read the settings", "error", err)
 		return err
 	}
+	if settings, err = takeChoice(ctx, st, o.Autostart, settings); err != nil {
+		log.Warn("take the choice of the installer", "error", err) // the setting stays as it was
+	}
 	if aerr := apply(settings); aerr != nil {
 		log.Warn("apply the settings", "error", aerr) // the agent works without the autostart
 	}
@@ -303,4 +306,29 @@ func CleanRevisions(dir string, cutoff time.Time) (int, error) {
 		}
 	}
 	return removed, nil
+}
+
+// installerChoice is the autostart that can also tell what the installer asked
+// for (07 §6).
+type installerChoice interface {
+	Choice() (*bool, error)
+	ClearChoice() error
+}
+
+// takeChoice moves the choice of the installer into the settings, once. On a
+// failure the settings it was given are returned.
+func takeChoice(ctx context.Context, st *store.Store, autostart any, have rpcproto.Settings) (rpcproto.Settings, error) {
+	from, ok := autostart.(installerChoice)
+	if !ok {
+		return have, nil
+	}
+	choice, err := from.Choice()
+	if err != nil || choice == nil {
+		return have, err
+	}
+	stored, err := st.Patch(ctx, rpcproto.SettingsPatch{Autostart: choice})
+	if err != nil {
+		return have, err
+	}
+	return stored, from.ClearChoice()
 }

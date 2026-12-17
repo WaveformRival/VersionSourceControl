@@ -134,7 +134,7 @@ level = "info"                 # debug | info | warn | error
   - `avcs-agent.exe`, `avcs-desktop.exe`;
   - `ueplugin\UE_5.5|5.6|5.7|5.8\AVCSSourceControl\…` (результат BuildPlugin);
   - `docs\user-guide.pdf` (PDF-экспорт `docs/user/user-guide.md`), `LICENSE.txt`, `ThirdPartyNotices.txt`.
-- Реестр: `HKCU\Software\AVCS` → `InstallDir`, `Version`. `HKCU\...\Run` → `AVCSAgent` (флажок «Запускать при входе», по умолчанию включён).
+- Реестр: `HKCU\Software\AVCS` → `InstallDir`, `Version`. `HKCU\...\Run` → `AVCSAgent` (флажок «Запускать при входе», по умолчанию включён). Свой выбор установщик также пишет в `HKCU\Software\AVCS\Autostart` (DWORD 0/1), иначе агент вернул бы автозапуск по настройке по умолчанию (04 §1); при обновлении флажок берётся из того, есть ли значение в `Run`.
 - Ярлык «AVCS Desktop» в меню «Пуск», ярлык на рабочем столе — по флажку.
 - **WebView2**: проверить ключ `pv` в `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` или `HKCU\Software\Microsoft\EdgeUpdate\Clients\{…}`. Если его нет, запустить вложенный `MicrosoftEdgeWebview2Setup.exe /silent /install`.
 - Перед установкой или обновлением выполнить `avcs-agent.exe --shutdown` (подключается к pipe, вызывает `agent.shutdown`, ждёт выхода процесса до 15 секунд) и закрыть `avcs-desktop.exe`.

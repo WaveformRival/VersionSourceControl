@@ -69,3 +69,28 @@ func TestNotInstalledAddsNothing(t *testing.T) {
 	_, ok := value(t, r)
 	require.False(t, ok)
 }
+
+// T7.1: the choice of the installer is read once (07 §6).
+func TestChoiceOfTheInstaller(t *testing.T) {
+	r := testKeys(t, `C:\Program Files\AVCS`)
+
+	choice, err := r.Choice()
+	require.NoError(t, err)
+	require.Nil(t, choice, "the installer has not asked for anything")
+
+	k, err := registry.OpenKey(registry.CURRENT_USER, r.InstallKey, registry.SET_VALUE)
+	require.NoError(t, err)
+	require.NoError(t, k.SetDWordValue("Autostart", 0))
+	require.NoError(t, k.Close())
+
+	choice, err = r.Choice()
+	require.NoError(t, err)
+	require.NotNil(t, choice)
+	require.False(t, *choice)
+
+	require.NoError(t, r.ClearChoice())
+	require.NoError(t, r.ClearChoice())
+	choice, err = r.Choice()
+	require.NoError(t, err)
+	require.Nil(t, choice)
+}

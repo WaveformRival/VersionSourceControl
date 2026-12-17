@@ -21,7 +21,8 @@ namespace AVCSErrorCode
 
 /** One call of the agent, blocking. Copied into the workers; the tests give their own. */
 using FAVCSCall = TFunction<bool(const FString& Method, const TSharedRef<FJsonObject>& Params,
-	TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError)>;
+	TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError,
+	TFunction<void(const TSharedPtr<FJsonObject>&)> OnProgress)>;
 
 /** The text of an error for the user (06 §11). */
 FText AVCSErrorText(const FAVCSError& Error);

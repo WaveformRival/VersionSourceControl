@@ -58,6 +58,8 @@ bool FAVCSStateTableTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("conflict: revisions"), Resolve.BaseRevision == TEXT("#3") && Resolve.RemoteRevision == TEXT("#7"));
 
 	const FAVCSSourceControlState Excluded = State(TEXT("{\"local\":\"excluded\",\"remote\":\"none\",\"tracked\":false}"));
+	const FAVCSSourceControlState Added = State(TEXT("{\"local\":\"added\",\"remote\":\"none\",\"tracked\":false}"));
+	TestTrue(TEXT("added: the editor may delete it"), Added.IsAdded() && Added.IsSourceControlled() && Added.CanDelete() && Added.CanCheckIn());
 	TestTrue(TEXT("excluded"), Excluded.IsIgnored() && Excluded.CanAdd() && !Excluded.IsSourceControlled() && Excluded.IsLocal());
 	TestTrue(TEXT("no status yet"), FAVCSSourceControlState(TEXT("C:/P/b")).IsUnknown());
 
@@ -91,7 +93,7 @@ bool FAVCSConnectStatusTest::RunTest(const FString& Parameters)
 	FAVCSSourceControlProvider Provider;
 	AVCSRegisterWorkers(Provider);
 	Provider.SetAgentCall([Agent, Project, Asset](const FString& Method, const TSharedRef<FJsonObject>& Params,
-		TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError)
+		TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError, TFunction<void(const TSharedPtr<FJsonObject>&)>)
 	{
 		const FScopeLock Guard(&Agent->Lock);
 		Agent->Methods.Add(Method);

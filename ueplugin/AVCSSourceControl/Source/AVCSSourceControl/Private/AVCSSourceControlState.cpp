@@ -292,7 +292,9 @@ bool FAVCSSourceControlState::CanAdd() const
 
 bool FAVCSSourceControlState::CanDelete() const
 {
-	return Status.bTracked && !IsDeleted() && !IsLockedByOther();
+	// The editor deletes nothing that is source controlled and cannot be deleted,
+	// so a new file can be (M12).
+	return IsSourceControlled() && !IsDeleted() && !IsLockedByOther();
 }
 
 bool FAVCSSourceControlState::CanRevert() const

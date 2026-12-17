@@ -1,4 +1,4 @@
-// The workers of the operations (06 §5): Connect and UpdateStatus.
+// The workers of the operations (06 §5).
 
 #pragma once
 

@@ -226,7 +226,7 @@ public:
 | `CanCheckIn()` | `L ∈ {modified, added, deleted} && R ∈ {current, none} && !(Lk && !Lk.is_mine)` |
 | `CanEdit()` | `!K || !enforce_readonly || (Lk && Lk.is_mine) || L == added || L == modified` |
 | `CanAdd()` | `L == excluded` |
-| `CanDelete()` | `tracked && L != deleted && !(Lk && !Lk.is_mine)` |
+| `CanDelete()` | `(tracked \|\| L == added) && L != deleted && !(Lk && !Lk.is_mine)` |
 | `CanRevert()` | `L ∈ {modified, added, deleted, conflicted} || (Lk && Lk.is_mine)` |
 | `IsUnknown()` | Статус ещё не получен или `R == unknown && !tracked` |
 | `IsLocal()` (если есть) | `!tracked` |

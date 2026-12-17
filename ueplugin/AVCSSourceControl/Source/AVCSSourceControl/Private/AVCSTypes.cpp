@@ -1,5 +1,6 @@
 #include "AVCSTypes.h"
 
+#include "Dom/JsonValue.h"
 #include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "AVCSSourceControl"
@@ -34,9 +35,22 @@ FText AVCSErrorText(const FAVCSError& Error)
 	}
 	if (Code == TEXT("LOCKED_BY_OTHER"))
 	{
-		// The agent names the owner in its message when the details have none.
-		return Detail(TEXT("owner")).IsEmpty() ? FText::FromString(Error.Message)
-			: FText::Format(LOCTEXT("LockedByOther", "Файл заблокирован: {0} ({1})"), Detail(TEXT("owner")), Detail(TEXT("host")));
+		// details.locks of the server (03: Lock with owner and host_name); the
+		// message of the agent when there is none.
+		const TArray<TSharedPtr<FJsonValue>>* Locks = nullptr;
+		if (!Error.Details.IsValid() || !Error.Details->TryGetArrayField(TEXT("locks"), Locks) || Locks->IsEmpty())
+		{
+			return FText::FromString(Error.Message);
+		}
+		const TSharedPtr<FJsonObject> Lock = (*Locks)[0]->AsObject();
+		FString Owner, Host;
+		const TSharedPtr<FJsonObject>* User = nullptr;
+		if (Lock->TryGetObjectField(TEXT("owner"), User) && !(*User)->TryGetStringField(TEXT("display_name"), Owner))
+		{
+			(*User)->TryGetStringField(TEXT("login"), Owner);
+		}
+		Lock->TryGetStringField(TEXT("host_name"), Host);
+		return FText::Format(LOCTEXT("LockedByOther", "Файл заблокирован: {0} ({1})"), FText::FromString(Owner), FText::FromString(Host));
 	}
 	if (Code == TEXT("OUT_OF_DATE"))
 	{

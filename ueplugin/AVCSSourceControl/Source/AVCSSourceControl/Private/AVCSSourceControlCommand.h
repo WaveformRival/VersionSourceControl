@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "AVCSSourceControlState.h"
 #include "AVCSSourceControlWorker.h"
 #include "HAL/CriticalSection.h"
 #include "ISourceControlProvider.h"
@@ -30,6 +31,8 @@ public:
 	const FAVCSWorkerRef Worker;
 	/** Absolute and normalized. */
 	TArray<FString> Files;
+	/** What the cache knew about the files when the command was made. */
+	TMap<FString, FAVCSFileStatus> CachedStatuses;
 	FSourceControlOperationComplete OperationCompleteDelegate;
 	EConcurrency::Type Concurrency = EConcurrency::Synchronous;
 	/** The op_id of the long operations of the agent. */

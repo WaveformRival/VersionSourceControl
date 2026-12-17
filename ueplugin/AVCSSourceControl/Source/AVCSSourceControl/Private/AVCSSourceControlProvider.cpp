@@ -36,9 +36,9 @@ FAVCSSourceControlProvider::FAVCSSourceControlProvider()
 		FAVCSAgentClient().Call(TEXT("ops.cancel"), Params, Result, Error);
 	})
 	, AgentCall([](const FString& Method, const TSharedRef<FJsonObject>& Params,
-		TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError)
+		TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError, TFunction<void(const TSharedPtr<FJsonObject>&)> OnProgress)
 	{
-		return FAVCSAgentClient().Call(Method, Params, OutResult, OutError);
+		return FAVCSAgentClient().Call(Method, Params, OutResult, OutError, MoveTemp(OnProgress));
 	})
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("AVCSSourceControl"));
@@ -250,6 +250,14 @@ ECommandResult::Type FAVCSSourceControlProvider::Execute(const FSourceControlOpe
 
 	const FAVCSCommandRef Command = MakeShared<FAVCSSourceControlCommand, ESPMode::ThreadSafe>(InOperation, Factory->Execute());
 	Command->Files = MoveTemp(Files);
+	for (const FString& File : Command->Files)
+	{
+		// The cache is of the game thread: the workers get a copy.
+		if (const FAVCSStateRef* State = StateCache.Find(File))
+		{
+			Command->CachedStatuses.Add(File, (*State)->Status);
+		}
+	}
 	Command->OperationCompleteDelegate = InOperationCompleteDelegate;
 	Command->Concurrency = InConcurrency;
 	Commands.Add(Command);
@@ -432,7 +440,7 @@ void FAVCSSourceControlProvider::RefreshWorkspace()
 		Params->SetStringField(TEXT("workspace_id"), Id);
 		TSharedPtr<FJsonObject> Result;
 		FAVCSError Error;
-		Call(TEXT("workspace.info"), Params, Result, Error);
+		Call(TEXT("workspace.info"), Params, Result, Error, nullptr);
 		return Result;
 	});
 }

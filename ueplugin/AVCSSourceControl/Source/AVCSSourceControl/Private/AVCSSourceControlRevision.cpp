@@ -55,5 +55,5 @@ bool FAVCSSourceControlRevision::Get(FString& InOutFilename, EConcurrency::Type 
 	Params->SetStringField(TEXT("dest_path"), FPaths::ConvertRelativePathToFull(InOutFilename));
 	TSharedPtr<FJsonObject> Result;
 	FAVCSError Error;
-	return Call(TEXT("files.export_revision"), Params, Result, Error);
+	return Call(TEXT("files.export_revision"), Params, Result, Error, nullptr);
 }

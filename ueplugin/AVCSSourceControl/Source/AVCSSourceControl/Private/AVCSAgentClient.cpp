@@ -342,6 +342,39 @@ bool FAVCSAgentClient::Call(const FString& Method, const TSharedRef<FJsonObject>
 	}
 }
 
+void FAVCSAgentClient::Listen(const TSharedRef<FJsonObject>& Params, const std::atomic<bool>& Stop,
+	TFunctionRef<void()> OnSubscribed,
+	TFunctionRef<void(const FString& Event, const TSharedPtr<FJsonObject>& Data)> OnEvent) const
+{
+	void* Pipe = OpenPipe();
+	if (Pipe == nullptr)
+	{
+		return;
+	}
+	// No timeout: a quiet copy sends nothing for hours.
+	FPipeStream Stream(Pipe, &Stop, 0.f);
+	const TSharedRef<FJsonObject> Request = MakeShared<FJsonObject>();
+	Request->SetStringField(TEXT("id"), TEXT("1"));
+	Request->SetStringField(TEXT("method"), TEXT("events.subscribe"));
+	Request->SetObjectField(TEXT("params"), Params);
+
+	TSharedPtr<FJsonObject> Message;
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	if (!SendMessage_(Stream, Request) || !ReceiveMessage(Stream, Message) || !Message->TryGetObjectField(TEXT("result"), Object))
+	{
+		return;
+	}
+	OnSubscribed();
+	while (!Stop && ReceiveMessage(Stream, Message))
+	{
+		FString Event;
+		if (Message->TryGetStringField(TEXT("event"), Event) && Message->TryGetObjectField(TEXT("data"), Object))
+		{
+			OnEvent(Event, *Object);
+		}
+	}
+}
+
 bool FAVCSAgentClient::Hello(TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError) const
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("AVCSSourceControl"));

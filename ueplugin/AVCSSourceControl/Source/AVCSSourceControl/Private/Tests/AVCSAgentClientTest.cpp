@@ -2,6 +2,7 @@
 // real agent (06 §10).
 
 #include "AVCSAgentClient.h"
+#include "AVCSEventListener.h"
 #include "Async/Async.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
@@ -180,6 +181,41 @@ bool FAVCSClientHelloTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("protocol"), static_cast<int32>(Result->GetNumberField(TEXT("protocol"))), 1);
 	AddInfo(TEXT("agent ") + Result->GetStringField(TEXT("agent_version")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAVCSClientEventsTest, "AVCS.AgentClient.Protocol.Events", AVCS_TEST_FLAGS)
+
+bool FAVCSClientEventsTest::RunTest(const FString& Parameters)
+{
+	FFakeAgent Agent({
+		TEXT("{\"id\":\"1\",\"result\":{}}"),
+		TEXT("{\"event\":\"workspace_changed\",\"data\":{\"workspace_id\":\"other\",\"paths\":[\"x\"],\"reason\":\"locks\"}}"),
+		TEXT("{\"event\":\"workspace_changed\",\"data\":{\"workspace_id\":\"w1\",\"paths\":[\"Content/Дом.uasset\"],\"reason\":\"locks\"}}"),
+		TEXT("{\"event\":\"workspace_info\",\"data\":{\"id\":\"w1\",\"incoming_count\":4}}")});
+	FAVCSWorkspaceInfo Workspace;
+	Workspace.Id = TEXT("w1");
+	Workspace.RootPath = TEXT("C:/P");
+	{
+		FAVCSEventListener Listener(Agent.Environment(), Workspace);
+		TArray<FString> Paths;
+		bool bAll = false;
+		int32 Incoming = 0;
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while (Incoming == 0 && FPlatformTime::Seconds() < Deadline)
+		{
+			const FAVCSEventListener::FChanges Changes = Listener.Take();
+			Paths.Append(Changes.Paths);
+			bAll |= Changes.bAll;
+			Incoming = Changes.Info.IsSet() ? Changes.Info->IncomingCount : 0;
+			FPlatformProcess::Sleep(0.01f);
+		}
+		TestEqual(TEXT("the counters"), Incoming, 4);
+		TestTrue(TEXT("everything is asked again after subscribing"), bAll);
+		TestTrue(TEXT("the files of this copy, absolute"), Paths == TArray<FString>{TEXT("C:/P/Content/Дом.uasset")});
+	}
+	// The listener has stopped and closed the connection.
+	TestTrue(TEXT("the request"), Agent.Request().Contains(TEXT("\"method\":\"events.subscribe\",\"params\":{\"workspace_ids\":[\"w1\"]}")));
 	return true;
 }
 

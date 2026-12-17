@@ -251,6 +251,7 @@ namespace
 		virtual bool UpdateStates() const override
 		{
 			Provider.SetConnection(bConnected, Info, AgentVersion, ErrorText);
+			Provider.StartListening();
 			return bConnected;
 		}
 

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AVCSEventListener.h"
 #include "AVCSSourceControlCommand.h"
 #include "AVCSSourceControlState.h"
 #include "Async/Future.h"
@@ -17,6 +18,8 @@ public:
 	void RegisterWorker(const FName& OperationName, const FGetAVCSWorker& Factory);
 	/** Set by the worker of Connect. */
 	void SetConnection(bool bInConnected, const FAVCSWorkspaceInfo& Info, const FString& InAgentVersion, const FText& Error);
+	/** Follows the events of the connected copy (06 §8); again for the same copy does nothing. */
+	void StartListening(const FAVCSAgentEnvironment& Environment = FAVCSAgentEnvironment::FromSystem());
 	const FAVCSWorkspaceInfo& GetWorkspace() const { return Workspace; }
 	const FString& GetPluginVersion() const { return PluginVersion; }
 	/** How the workers call the agent; replaced by the tests. */
@@ -75,6 +78,8 @@ private:
 	void Cancel(const FAVCSCommandRef& Command);
 
 	void RefreshWorkspace();
+	/** Once a second: what the listener has got becomes UpdateStatus of the cached files. */
+	void ApplyEvents();
 
 	FAVCSWorkspaceInfo Workspace;
 	FString AgentVersion;
@@ -82,6 +87,8 @@ private:
 	FText LastError;
 	/** Keys are absolute paths; FString compares them without regard to case. */
 	TMap<FString, FAVCSStateRef> StateCache;
+	TUniquePtr<FAVCSEventListener> Listener;
+	double LastEvents = 0.0;
 	TFuture<TSharedPtr<FJsonObject>> Refresh;
 	double LastRefresh = 0.0;
 	/** Game thread only. */

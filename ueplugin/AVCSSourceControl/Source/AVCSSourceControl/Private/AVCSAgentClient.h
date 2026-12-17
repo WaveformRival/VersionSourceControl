@@ -43,6 +43,13 @@ public:
 		TFunction<void(const TSharedPtr<FJsonObject>&)> OnProgress = nullptr,
 		const std::atomic<bool>* CancelFlag = nullptr, float TimeoutSec = 60.f) const;
 
+	/**
+	 * events.subscribe on a connection of its own (04 §11.4). Blocks until the
+	 * connection is lost or Stop is set; the agent is not started for it.
+	 */
+	void Listen(const TSharedRef<FJsonObject>& Params, const std::atomic<bool>& Stop, TFunctionRef<void()> OnSubscribed,
+		TFunctionRef<void(const FString& Event, const TSharedPtr<FJsonObject>& Data)> OnEvent) const;
+
 	/** agent.hello of the plugin. */
 	bool Hello(TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError) const;
 

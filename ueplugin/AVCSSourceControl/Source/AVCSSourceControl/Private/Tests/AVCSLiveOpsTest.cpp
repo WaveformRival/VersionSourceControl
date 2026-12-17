@@ -216,6 +216,30 @@ bool FAVCSLiveOperationsTest::RunTest(const FString& Parameters)
 	Live.Call(Live.Second, Live.Root2, TEXT("sync.run"), {});
 	TestTrue(TEXT("M4 the second user sees the lock"), FLive::Eventually([&]() { return Live.SecondStatus(RelativeA)->HasTypedField<EJson::Object>(TEXT("lock")); }));
 
+	// M3: a lock of another user arrives by itself, with nobody asking.
+	{
+		const auto Cached = [&]()
+		{
+			Live.Provider().Tick();
+			TArray<FSourceControlStateRef> Now;
+			Live.Provider().GetState(TArray<FString>{FileA}, Now, EStateCacheUsage::Use);
+			return Now[0];
+		};
+		Live.Run(ISourceControlOperation::Create<FRevert>(), {FileA});
+		Live.Call(Live.Second, Live.Root2, TEXT("sync.run"), {});
+		const double Locked = FPlatformTime::Seconds();
+		Live.Call(Live.Second, Live.Root2, TEXT("locks.acquire"), {Live.Root2 / RelativeA});
+		TestTrue(TEXT("M3 seen"), FLive::Eventually([&]() { return Cached()->IsCheckedOutOther(); }));
+		const double Seconds = FPlatformTime::Seconds() - Locked;
+		FString Who;
+		Cached()->IsCheckedOutOther(&Who);
+		AddInfo(FString::Printf(TEXT("M3 after %.1f s: %s"), Seconds, *Who));
+		TestTrue(TEXT("M3 within 3 s"), Seconds <= 3.0 && Who.Contains(TEXT("Пётр")));
+		Live.Call(Live.Second, Live.Root2, TEXT("locks.release"), {Live.Root2 / RelativeA});
+		TestTrue(TEXT("M3 the release too"), FLive::Eventually([&]() { return !Cached()->IsCheckedOutOther(); }));
+		Live.Run(ISourceControlOperation::Create<FCheckOut>(), {FileA});
+	}
+
 	// M6: submit releases the lock, the second user is outdated.
 	FLive::AddVariable(A, TEXT("Speed"));
 	Live.Save(A);

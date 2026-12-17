@@ -23,6 +23,8 @@ namespace
 	constexpr double CloseTimeoutSec = 5.0;
 	constexpr float WaitStepSec = 0.01f;
 	constexpr double RefreshPeriodSec = 10.0;
+	constexpr double EventsPeriodSec = 1.0;
+	constexpr int32 StatusBatch = 2000;
 }
 
 FAVCSSourceControlProvider::FAVCSSourceControlProvider()
@@ -58,6 +60,18 @@ void FAVCSSourceControlProvider::SetConnection(bool bInConnected, const FAVCSWor
 	AgentVersion = InAgentVersion;
 	LastError = Error;
 	LastRefresh = FPlatformTime::Seconds();
+	if (!bConnected || (Listener.IsValid() && Listener->GetWorkspaceId() != Info.Id))
+	{
+		Listener.Reset();
+	}
+}
+
+void FAVCSSourceControlProvider::StartListening(const FAVCSAgentEnvironment& Environment)
+{
+	if (bConnected && !Listener.IsValid())
+	{
+		Listener = MakeUnique<FAVCSEventListener>(Environment, Workspace);
+	}
 }
 
 FAVCSStateRef FAVCSSourceControlProvider::GetStateInternal(const FString& File)
@@ -84,6 +98,7 @@ void FAVCSSourceControlProvider::Init(bool bForceConnection)
 
 void FAVCSSourceControlProvider::Close()
 {
+	Listener.Reset();
 	for (const FAVCSCommandRef& Command : Commands)
 	{
 		if (!Command->bExecuteProcessed)
@@ -445,9 +460,48 @@ void FAVCSSourceControlProvider::RefreshWorkspace()
 	});
 }
 
+void FAVCSSourceControlProvider::ApplyEvents()
+{
+	if (!Listener.IsValid() || FPlatformTime::Seconds() - LastEvents < EventsPeriodSec)
+	{
+		return;
+	}
+	LastEvents = FPlatformTime::Seconds();
+	const FAVCSEventListener::FChanges Changes = Listener->Take();
+	if (Changes.Info.IsSet())
+	{
+		Workspace = Changes.Info.GetValue();
+	}
+
+	TArray<FString> Files;
+	if (Changes.bAll)
+	{
+		StateCache.GetKeys(Files);
+	}
+	else
+	{
+		// Only what somebody has asked about; the set drops repeated paths.
+		TSet<FString> Cached;
+		for (const FString& Path : Changes.Paths)
+		{
+			if (StateCache.Contains(Path))
+			{
+				Cached.Add(Path);
+			}
+		}
+		Files = Cached.Array();
+	}
+	for (int32 First = 0; First < Files.Num(); First += StatusBatch)
+	{
+		ISourceControlProvider::Execute(ISourceControlOperation::Create<FUpdateStatus>(),
+			TArray<FString>(Files.GetData() + First, FMath::Min(StatusBatch, Files.Num() - First)), EConcurrency::Asynchronous);
+	}
+}
+
 void FAVCSSourceControlProvider::Tick()
 {
 	RefreshWorkspace();
+	ApplyEvents();
 
 	// One at a time and out of the queue first: a delegate may execute an
 	// operation and so come back here.

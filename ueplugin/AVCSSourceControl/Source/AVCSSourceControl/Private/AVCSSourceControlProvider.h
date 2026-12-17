@@ -1,14 +1,23 @@
-// The provider of AVCS for the Revision Control of the editor. It is registered
-// and listed; connecting and the operations come with the workers, so until
-// then it is never enabled and every operation fails.
+// The provider of AVCS for the Revision Control of the editor (06 §3.4). It runs
+// the workers that are registered; the operations without one fail.
 
 #pragma once
 
+#include "AVCSSourceControlCommand.h"
 #include "ISourceControlProvider.h"
 
 class FAVCSSourceControlProvider : public ISourceControlProvider
 {
 public:
+	FAVCSSourceControlProvider();
+
+	/** A factory of the workers of one operation. */
+	void RegisterWorker(const FName& OperationName, const FGetAVCSWorker& Factory);
+	/** Set by the worker of Connect. */
+	void SetConnected(bool bInConnected);
+	/** How ops.cancel reaches the agent; replaced by the tests. Runs on a background thread. */
+	void SetCancelSender(TFunction<void(const FString& OpId)> InSender);
+
 	virtual void Init(bool bForceConnection = true) override;
 	virtual void Close() override;
 	virtual const FName& GetName() const override;
@@ -50,5 +59,16 @@ public:
 	using ISourceControlProvider::RegisterStateBranches;
 
 private:
+	ECommandResult::Type Reject(const FSourceControlOperationRef& Operation,
+		const FSourceControlOperationComplete& Delegate, const FText& Error) const;
+	ECommandResult::Type WaitFor(const FAVCSCommandRef& Command);
+	void Finish(const FAVCSCommandRef& Command);
+	void Cancel(const FAVCSCommandRef& Command);
+
+	/** Game thread only. */
+	TArray<FAVCSCommandRef> Commands;
+	TMap<FName, FGetAVCSWorker> Workers;
+	TFunction<void(const FString&)> CancelSender;
+	bool bConnected = false;
 	FSourceControlStateChanged OnStateChanged;
 };

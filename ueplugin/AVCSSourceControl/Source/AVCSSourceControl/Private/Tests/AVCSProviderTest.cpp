@@ -31,7 +31,7 @@ bool FAVCSProviderListedTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestFalse(TEXT("it is not enabled without a connection"), AVCS->IsEnabled());
+	TestFalse(TEXT("it is not available without a connection"), AVCS->IsAvailable());
 	TestTrue(TEXT("it has its settings widget"), AVCS->MakeSettingsWidget()->GetDesiredSize().X >= 0.0f);
 	return true;
 }

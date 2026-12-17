@@ -24,20 +24,23 @@ const (
 	serviceDescription = "Сервер контроля версий AVCS"
 	// systemdName is the unit of Linux: avcs-server.service.
 	systemdName = "avcs-server"
+	// systemdUser is who runs the unit of Linux (07 §4.2).
+	systemdUser = "avcs"
 )
 
 // serviceConfig describes the service. The path of the configuration is
 // absolute: the service manager starts the program elsewhere.
 func serviceConfig(configPath string) *service.Config {
-	name := serviceName
+	name, user := serviceName, ""
 	if runtime.GOOS != "windows" {
-		name = systemdName
+		name, user = systemdName, systemdUser
 	}
 	args := []string{cmdRun}
 	if configPath != "" {
 		args = append(args, "--config", configPath)
 	}
-	return &service.Config{Name: name, DisplayName: serviceDisplayName, Description: serviceDescription, Arguments: args}
+	return &service.Config{Name: name, DisplayName: serviceDisplayName, Description: serviceDescription, Arguments: args,
+		UserName: user}
 }
 
 // program is the body of the service: the service manager starts and stops it.

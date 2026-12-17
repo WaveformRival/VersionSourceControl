@@ -63,6 +63,12 @@ tasks:
       - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-server.exe ./cmd/avcs-server
       - GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/avcs-server-linux-amd64 ./cmd/avcs-server
 
+  dist:server:
+    desc: Build the archives of the server with the guide (dist/release)
+    cmds:
+      - task: build:server
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-server.ps1 -Version {{.VER}}
+
   build:docker:
     desc: Build the image avcs-server:<VER>
     cmds:

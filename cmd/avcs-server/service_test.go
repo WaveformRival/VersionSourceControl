@@ -100,6 +100,12 @@ func TestServiceConfig(t *testing.T) {
 	require.Equal(t, "AVCS Server", c.DisplayName)
 	require.Equal(t, []string{"run", "--config", `C:\AVCS\avcs-server.toml`}, c.Arguments)
 	require.Equal(t, []string{"run"}, serviceConfig("").Arguments)
+	// The unit of Linux runs as the user of 07 §4.2; Windows keeps the local system.
+	user := "avcs"
+	if runtime.GOOS == "windows" {
+		user = ""
+	}
+	require.Equal(t, user, c.UserName)
 }
 
 func TestListenPort(t *testing.T) {

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"avcs/internal/server/db"
 	"avcs/pkg/api"
 
 	"github.com/google/uuid"
@@ -66,6 +68,9 @@ func (s *Service) Backup(ctx context.Context, dest string) (api.Object, error) {
 	if _, err := s.db.Read(ctx).ExecContext(ctx, `VACUUM INTO ?`, partial); err != nil {
 		return nil, fmt.Errorf("snapshot of the database: %w", err)
 	}
+	if err := s.closeJobs(ctx, partial); err != nil {
+		return nil, err
+	}
 	if err := syncFile(partial); err != nil {
 		return nil, err
 	}
@@ -109,6 +114,22 @@ func (s *Service) Backup(ctx context.Context, dest string) (api.Object, error) {
 		"db_file": dbName, "objects_copied": copied, "bytes_copied": bytes,
 		"duration_sec": duration, "snapshots_removed": removed,
 	}, nil
+}
+
+// closeJobs ends the job rows of a snapshot. Only the backup itself can be
+// running when the copy is made, and a server restored from it would refuse
+// fsck and gc as long as that job looks alive (07 §5).
+func (s *Service) closeJobs(ctx context.Context, snapshot string) (err error) {
+	copied, err := sql.Open("sqlite", snapshot)
+	if err != nil {
+		return fmt.Errorf("open the snapshot: %w", err)
+	}
+	defer func() { err = errors.Join(err, copied.Close()) }()
+	if _, err := copied.ExecContext(ctx, `UPDATE jobs SET status = 'succeeded', finished_at = ? WHERE status = 'running'`,
+		db.FormatTime(s.clk.Now())); err != nil {
+		return fmt.Errorf("end the jobs of the snapshot: %w", err)
+	}
+	return nil
 }
 
 // inside tells whether path is dir or lies under it.

@@ -17,6 +17,8 @@ import (
 
 const usage = `usage: avcs-dev <command>
   version
+  md2html --in guide.md --out guide.html
+  pack --out a.zip|a.tar.gz [name=]file[*]...   * marks a program
   call <method> [json|-]                call a method of the agent; "-" reads the params from stdin
   gen-project --spec small|large --seed N --out DIR
   mutate --dir DIR --files N [--percent P] [--seed S]
@@ -54,6 +56,10 @@ func run(ctx context.Context, args []string, e env) int {
 		_, err = fmt.Fprintln(e.out, brand.VersionString(brand.DevName))
 	case len(args) == 0:
 		err = errUsage
+	case args[0] == "md2html":
+		err = md2htmlCmd(args[1:], e)
+	case args[0] == "pack":
+		err = packCmd(args[1:])
 	case args[0] == "call":
 		err = callCmd(ctx, args[1:], e)
 	case args[0] == "gen-project":

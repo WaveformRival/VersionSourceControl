@@ -72,3 +72,26 @@ func TestBackupDestInsideDataDirFails(t *testing.T) {
 	require.Equal(t, 1, r.code)
 	require.Contains(t, r.stderr, "inside the data directory")
 }
+
+// T7.2: the steps of 07 §5 work on a restored snapshot: fsck before the first
+// start, although the backup job itself was running when the copy was made.
+func TestFsckOfARestoredSnapshot(t *testing.T) {
+	path, cfg := certConfig(t, "[tls]\nmode = \"none\"\n")
+	require.Equal(t, 0, exec(t, "", cmdInit, "--admin-login", "admin", "--config", path).code)
+	dest := filepath.Join(t.TempDir(), "copies")
+	r := exec(t, "", cmdBackup, "--dest", dest, "--config", path)
+	require.Equal(t, 0, r.code, r.stderr)
+	snapshots, err := filepath.Glob(filepath.Join(dest, "db", "avcs-*.db"))
+	require.NoError(t, err)
+	require.Len(t, snapshots, 1)
+
+	for _, name := range []string{"avcs.db-wal", "avcs.db-shm"} {
+		require.NoError(t, os.RemoveAll(filepath.Join(cfg.Storage.DataDir, name)))
+	}
+	data, err := os.ReadFile(snapshots[0])
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(cfg.Storage.DataDir, "avcs.db"), data, 0o600))
+
+	r = exec(t, "", cmdFsck, "--deep", "--config", path)
+	require.Equal(t, 0, r.code, r.stderr)
+}

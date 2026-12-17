@@ -98,3 +98,17 @@ func TestShutdownWithoutAgent(t *testing.T) {
 		t.Errorf("stdout = %q", stdout.String())
 	}
 }
+
+// closed is the output of a windowsgui program that was started without one.
+type closed struct{}
+
+func (closed) Write([]byte) (int, error) { return 0, errors.New("the handle is invalid") }
+
+// T7.1: the installer starts --shutdown without an output and takes any other
+// code than 0 for an agent that did not stop.
+func TestShutdownWithoutOutput(t *testing.T) {
+	d := testDeps(t, nil)
+	if code := runWith(d, []string{"--shutdown"}, closed{}, closed{}); code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+}

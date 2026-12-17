@@ -136,9 +136,9 @@ func shutdown(d deps, stdout, stderr io.Writer) int {
 }
 
 func say(w io.Writer, text string) int {
-	if _, err := fmt.Fprint(w, text); err != nil {
-		return 1
-	}
+	// Best effort, as in fail: the installer starts the agent without an output,
+	// and the work is done whether or not it can be told.
+	_, _ = fmt.Fprint(w, text)
 	return 0
 }
 

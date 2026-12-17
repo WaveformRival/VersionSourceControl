@@ -125,7 +125,9 @@ end;
 // An update keeps what the user has chosen in the settings meanwhile.
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpSelectTasks) and not TasksRestored and RegValueExists(HKCU, 'Software\AVCS', 'InstallDir') then
+  if (CurPageID = wpSelectTasks) and not TasksRestored and RegValueExists(HKCU, 'Software\AVCS', 'InstallDir')
+    // A choice on the command line wins.
+    and (ExpandConstant('{param:TASKS|?}') = '?') and (ExpandConstant('{param:MERGETASKS|?}') = '?') then
   begin
     TasksRestored := True;
     if RegValueExists(HKCU, '{#RunKey}', 'AVCSAgent') then

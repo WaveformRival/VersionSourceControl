@@ -224,17 +224,23 @@ func (s *Service) register(ctx context.Context, repo chunks.Repo, b api.Blob, li
 	return created, err
 }
 
+// lostChunksQuery lists the chunks of a blob that have no row. It has no
+// DISTINCT: with it SQLite reads the rows through blob_chunks_by_chunk, every
+// row of the repository for each blob, and a first commit of many files slows
+// down with its square; without it the primary key gives the rows of the blob.
+const lostChunksQuery = `SELECT bc.chunk_hash FROM blob_chunks bc
+  WHERE bc.repo_id = ? AND bc.blob_hash = ?
+    AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.repo_id = bc.repo_id AND c.hash = bc.chunk_hash)`
+
 // lostChunks returns CHUNK_MISSING when a chunk of the blob has no row.
 func lostChunks(ctx context.Context, tx *sql.Tx, repo chunks.Repo, blob hash.Hash) error {
-	rows, err := tx.QueryContext(ctx,
-		`SELECT DISTINCT bc.chunk_hash FROM blob_chunks bc
-		  WHERE bc.repo_id = ? AND bc.blob_hash = ?
-		    AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.repo_id = bc.repo_id AND c.hash = bc.chunk_hash)`, repo.ID, blob[:])
+	rows, err := tx.QueryContext(ctx, lostChunksQuery, repo.ID, blob[:])
 	if err != nil {
 		return fmt.Errorf("check the chunks of blob %s: %w", blob, err)
 	}
 	defer rows.Close() //nolint:errcheck // a read-only cursor; the error of the iteration is checked below
 	var lost []hash.Hash
+	seen := map[hash.Hash]bool{} // a chunk may repeat in a blob
 	for rows.Next() {
 		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
@@ -245,7 +251,10 @@ func lostChunks(ctx context.Context, tx *sql.Tx, repo chunks.Repo, blob hash.Has
 			return fmt.Errorf("blob %s names a chunk hash of %d bytes", blob, len(raw))
 		}
 		copy(h[:], raw)
-		lost = append(lost, h)
+		if !seen[h] {
+			seen[h] = true
+			lost = append(lost, h)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("check the chunks of blob %s: %w", blob, err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,6 +106,44 @@ func TestRegisterRacesGC(t *testing.T) {
 	resp, err := e.blobs.Register(t.Context(), e.repo, []api.Blob{b})
 	require.NoError(t, err)
 	require.Equal(t, api.List[hash.Hash]{b.Hash}, resp.Created)
+}
+
+// A chunk that repeats in the blob is named once.
+func TestRegisterRacesGCWithARepeatedChunk(t *testing.T) {
+	e := newRaceEnv(t)
+	one := e.put(t, "a part that repeats")
+	twice := strings.Repeat("a part that repeats", 2)
+	b := api.Blob{Hash: hash.Sum([]byte(twice)), Size: int64(len(twice)), Chunks: []api.BlobChunk{one.Chunks[0], one.Chunks[0]}}
+	e.clk.Advance(admin.OrphanChunkAge + time.Hour)
+	blobs.SetBeforeInsert(e.blobs, func() {
+		_, err := e.admin.GC(t.Context())
+		require.NoError(t, err)
+	})
+	_, err := e.blobs.Register(t.Context(), e.repo, []api.Blob{b})
+	details := wantCode(t, err, apierr.ChunkMissing)
+	require.Equal(t, api.List[hash.Hash]{one.Chunks[0].Hash}, details["chunks"])
+}
+
+// The check of a registered blob reads its own rows by the primary key. With
+// DISTINCT SQLite read every row of the repository through
+// blob_chunks_by_chunk, and the first commit of the large project took 912 s
+// instead of about 500.
+func TestLostChunksUsesThePrimaryKey(t *testing.T) {
+	e := newRaceEnv(t)
+	rows, err := e.db.Read(t.Context()).QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+blobs.LostChunksQuery, 1, []byte{1})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan = append(plan, detail)
+	}
+	require.NoError(t, rows.Err())
+	text := strings.Join(plan, "\n")
+	require.Contains(t, text, "SEARCH bc USING PRIMARY KEY (repo_id=? AND blob_hash=?)")
+	require.NotContains(t, text, "blob_chunks_by_chunk")
 }
 
 // A chunk whose file is gone is CHUNK_MISSING, not INTERNAL, and the upload

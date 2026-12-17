@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0.0",
+  "FriendlyName": "AVCS Revision Control",
+  "Description": "Revision Control provider for AVCS (ArchViz Version Control System).",
+  "Category": "Source Control",
+  "CreatedBy": "AVCS",
+  "CanContainContent": false,
+  "EnabledByDefault": true,
+  "Installed": true,
+  "Modules": [
+    { "Name": "AVCSSourceControl", "Type": "Editor", "LoadingPhase": "Default", "PlatformAllowList": [ "Win64" ] }
+  ]
+}

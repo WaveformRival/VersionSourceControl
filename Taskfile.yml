@@ -95,8 +95,10 @@ tasks:
 
   plugin:build:
     desc: Build the UE plugin, e.g. task plugin:build UE=5.8
+    requires:
+      vars: [UE]
     cmds:
-      - echo "not implemented yet"; exit 1
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-plugin.ps1 -UE {{.UE}} -Version {{.VER}}
 
   installer:
     desc: Build everything and run Inno Setup

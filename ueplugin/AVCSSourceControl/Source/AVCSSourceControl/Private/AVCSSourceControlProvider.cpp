@@ -188,11 +188,13 @@ int32 FAVCSSourceControlProvider::GetStateBranchIndex(const FString& BranchName)
 	return INDEX_NONE;
 }
 
+#if ENGINE_MINOR_VERSION >= 7
 bool FAVCSSourceControlProvider::GetStateBranchAtIndex(int32 BranchIndex, FString& OutBranchName) const
 {
 	return false;
 }
 
+#endif
 ECommandResult::Type FAVCSSourceControlProvider::GetState(const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage)
 {
 	TArray<FString> Files = SourceControlHelpers::AbsoluteFilenames(InFiles);

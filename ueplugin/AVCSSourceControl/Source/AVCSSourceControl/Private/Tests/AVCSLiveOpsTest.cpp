@@ -285,7 +285,21 @@ bool FAVCSLiveOperationsTest::RunTest(const FString& Parameters)
 				return Live.Run(Sync, Files);
 			}, false);
 	};
-	TestTrue(TEXT("M7 sync back"), SyncAndReload(TEXT("#1")));
+	// The first version of the asset: other tests may have committed before it.
+	FString First;
+	{
+		const TSharedRef<FUpdateStatus> Update = ISourceControlOperation::Create<FUpdateStatus>();
+		Update->SetUpdateHistory(true);
+		Live.Run(Update, {FileA});
+		TArray<FSourceControlStateRef> Now;
+		Live.Provider().GetState(TArray<FString>{FileA}, Now, EStateCacheUsage::Use);
+		if (!TestTrue(TEXT("M7 history"), Now[0]->GetHistorySize() > 0))
+		{
+			return false;
+		}
+		First = Now[0]->GetHistoryItem(Now[0]->GetHistorySize() - 1)->GetRevision();
+	}
+	TestTrue(TEXT("M7 sync back"), SyncAndReload(*First));
 	A = LoadObject<UBlueprint>(nullptr, *(NameA + TEXT(".BP_A")));
 	TestTrue(TEXT("M7 the old content in the editor"), A != nullptr && A->NewVariables.Num() == 0);
 	TestTrue(TEXT("M7 not the latest"), FLive::Eventually([&]() { return !FLive::State(FileA)->IsCurrent(); }));

@@ -64,7 +64,7 @@ namespace
 			++Script->Updated;
 			if (Name == TEXT("Connect") && Script->bSucceed)
 			{
-				Script->Provider->SetConnected(true);
+				Script->Provider->SetConnection(true, FAVCSWorkspaceInfo(), FString(), FText());
 			}
 			return true;
 		}
@@ -153,7 +153,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAVCSCommandAsyncTest, "AVCS.Command.Asynchrono
 bool FAVCSCommandAsyncTest::RunTest(const FString& Parameters)
 {
 	FAVCSSourceControlProvider Provider;
-	Provider.SetConnected(true);
+	Provider.SetConnection(true, FAVCSWorkspaceInfo(), FString(), FText());
 	const TSharedRef<FFakeScript> Status = Register(Provider, TEXT("UpdateStatus"));
 	Status->bBlock = true;
 
@@ -180,7 +180,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAVCSCommandCancelTest, "AVCS.Command.Cancel", 
 bool FAVCSCommandCancelTest::RunTest(const FString& Parameters)
 {
 	FAVCSSourceControlProvider Provider;
-	Provider.SetConnected(true);
+	Provider.SetConnection(true, FAVCSWorkspaceInfo(), FString(), FText());
 	const TSharedRef<FFakeScript> CheckIn = Register(Provider, TEXT("CheckIn"));
 	const TSharedRef<FFakeScript> Sync = Register(Provider, TEXT("Sync"));
 	const TSharedRef<FFakeScript> Status = Register(Provider, TEXT("UpdateStatus"));

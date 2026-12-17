@@ -1,6 +1,7 @@
 #include "AVCSSourceControlModule.h"
 
 #include "AVCSSourceControlProvider.h"
+#include "AVCSWorkers.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 
@@ -15,6 +16,7 @@ FAVCSSourceControlModule::~FAVCSSourceControlModule() = default;
 void FAVCSSourceControlModule::StartupModule()
 {
 	Provider = MakeUnique<FAVCSSourceControlProvider>();
+	AVCSRegisterWorkers(*Provider);
 	IModularFeatures::Get().RegisterModularFeature(SourceControlFeature, Provider.Get());
 }
 

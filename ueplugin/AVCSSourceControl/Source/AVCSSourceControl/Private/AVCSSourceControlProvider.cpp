@@ -2,6 +2,7 @@
 
 #include "AVCSAgentClient.h"
 #include "Async/Async.h"
+#include "Interfaces/IPluginManager.h"
 #include "ISourceControlLabel.h"
 #include "Logging/MessageLog.h"
 #include "Misc/Paths.h"
@@ -21,6 +22,7 @@ namespace
 	const FName MessageLogName(TEXT("SourceControl"));
 	constexpr double CloseTimeoutSec = 5.0;
 	constexpr float WaitStepSec = 0.01f;
+	constexpr double RefreshPeriodSec = 10.0;
 }
 
 FAVCSSourceControlProvider::FAVCSSourceControlProvider()
@@ -33,7 +35,14 @@ FAVCSSourceControlProvider::FAVCSSourceControlProvider()
 		// An operation that has finished meanwhile is not an error for the user.
 		FAVCSAgentClient().Call(TEXT("ops.cancel"), Params, Result, Error);
 	})
+	, AgentCall([](const FString& Method, const TSharedRef<FJsonObject>& Params,
+		TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError)
+	{
+		return FAVCSAgentClient().Call(Method, Params, OutResult, OutError);
+	})
 {
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("AVCSSourceControl"));
+	PluginVersion = Plugin.IsValid() ? Plugin->GetDescriptor().VersionName : FString(TEXT("unknown"));
 }
 
 void FAVCSSourceControlProvider::RegisterWorker(const FName& OperationName, const FGetAVCSWorker& Factory)
@@ -41,9 +50,23 @@ void FAVCSSourceControlProvider::RegisterWorker(const FName& OperationName, cons
 	Workers.Add(OperationName, Factory);
 }
 
-void FAVCSSourceControlProvider::SetConnected(bool bInConnected)
+void FAVCSSourceControlProvider::SetConnection(bool bInConnected, const FAVCSWorkspaceInfo& Info,
+	const FString& InAgentVersion, const FText& Error)
 {
 	bConnected = bInConnected;
+	Workspace = Info;
+	AgentVersion = InAgentVersion;
+	LastError = Error;
+	LastRefresh = FPlatformTime::Seconds();
+}
+
+FAVCSStateRef FAVCSSourceControlProvider::GetStateInternal(const FString& File)
+{
+	if (const FAVCSStateRef* State = StateCache.Find(File))
+	{
+		return *State;
+	}
+	return StateCache.Add(File, MakeShared<FAVCSSourceControlState, ESPMode::ThreadSafe>(File));
 }
 
 void FAVCSSourceControlProvider::SetCancelSender(TFunction<void(const FString&)> InSender)
@@ -53,6 +76,10 @@ void FAVCSSourceControlProvider::SetCancelSender(TFunction<void(const FString&)>
 
 void FAVCSSourceControlProvider::Init(bool bForceConnection)
 {
+	if (bForceConnection && !bConnected)
+	{
+		ISourceControlProvider::Execute(ISourceControlOperation::Create<FConnect>(), EConcurrency::Synchronous);
+	}
 }
 
 void FAVCSSourceControlProvider::Close()
@@ -79,6 +106,7 @@ void FAVCSSourceControlProvider::Close()
 		FPlatformProcess::Sleep(WaitStepSec);
 	}
 	Commands.Reset();
+	StateCache.Reset();
 	bConnected = false;
 }
 
@@ -90,7 +118,18 @@ const FName& FAVCSSourceControlProvider::GetName() const
 
 FText FAVCSSourceControlProvider::GetStatusText() const
 {
-	return LOCTEXT("StatusNotConnected", "AVCS: не подключено");
+	if (!bConnected)
+	{
+		return LastError.IsEmpty() ? LOCTEXT("StatusNotConnected", "AVCS: не подключено") : LastError;
+	}
+	return FText::Format(LOCTEXT("StatusConnected",
+		"Агент: подключён (версия {0})\nСервер: {1} ({2}), связь: {3}\nРепозиторий: {4}, ветка: {5}\nРабочая копия: {6}\nВходящих изменений: {7}, локальных: {8}"),
+		{
+			FText::FromString(AgentVersion), FText::FromString(Workspace.ServerUrl), FText::FromString(Workspace.UserLogin),
+			Workspace.Connection == TEXT("online") ? LOCTEXT("Online", "есть") : LOCTEXT("Offline", "нет"),
+			FText::FromString(Workspace.Repo), FText::FromString(Workspace.Branch), FText::FromString(Workspace.RootPath),
+			Workspace.IncomingCount, Workspace.ChangeCount
+		});
 }
 
 TMap<ISourceControlProvider::EStatus, FString> FAVCSSourceControlProvider::GetStatus() const
@@ -98,6 +137,15 @@ TMap<ISourceControlProvider::EStatus, FString> FAVCSSourceControlProvider::GetSt
 	TMap<EStatus, FString> Status;
 	Status.Add(EStatus::Enabled, TEXT("Yes"));
 	Status.Add(EStatus::Connected, bConnected ? TEXT("Yes") : TEXT("No"));
+	Status.Add(EStatus::PluginVersion, PluginVersion);
+	if (bConnected)
+	{
+		Status.Add(EStatus::User, Workspace.UserLogin);
+		Status.Add(EStatus::Repository, Workspace.Repo);
+		Status.Add(EStatus::Remote, Workspace.ServerUrl);
+		Status.Add(EStatus::Branch, Workspace.Branch);
+		Status.Add(EStatus::WorkspacePath, Workspace.RootPath);
+	}
 	return Status;
 }
 
@@ -132,7 +180,20 @@ bool FAVCSSourceControlProvider::GetStateBranchAtIndex(int32 BranchIndex, FStrin
 
 ECommandResult::Type FAVCSSourceControlProvider::GetState(const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage)
 {
-	return ECommandResult::Failed;
+	TArray<FString> Files = SourceControlHelpers::AbsoluteFilenames(InFiles);
+	for (FString& File : Files)
+	{
+		FPaths::NormalizeFilename(File);
+	}
+	if (InStateCacheUsage == EStateCacheUsage::ForceUpdate)
+	{
+		ISourceControlProvider::Execute(ISourceControlOperation::Create<FUpdateStatus>(), Files, EConcurrency::Synchronous);
+	}
+	for (const FString& File : Files)
+	{
+		OutState.Add(GetStateInternal(File));
+	}
+	return ECommandResult::Succeeded;
 }
 
 ECommandResult::Type FAVCSSourceControlProvider::GetState(const TArray<FSourceControlChangelistRef>& InChangelists, TArray<FSourceControlChangelistStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage)
@@ -142,7 +203,16 @@ ECommandResult::Type FAVCSSourceControlProvider::GetState(const TArray<FSourceCo
 
 TArray<FSourceControlStateRef> FAVCSSourceControlProvider::GetCachedStateByPredicate(TFunctionRef<bool(const FSourceControlStateRef&)> Predicate) const
 {
-	return {};
+	TArray<FSourceControlStateRef> States;
+	for (const auto& Pair : StateCache)
+	{
+		const FSourceControlStateRef State = Pair.Value;
+		if (Predicate(State))
+		{
+			States.Add(State);
+		}
+	}
+	return States;
 }
 
 FDelegateHandle FAVCSSourceControlProvider::RegisterSourceControlStateChanged_Handle(const FSourceControlStateChanged::FDelegate& SourceControlStateChanged)
@@ -293,8 +363,7 @@ TArray<FSourceControlChangelistRef> FAVCSSourceControlProvider::GetChangelists(E
 
 bool FAVCSSourceControlProvider::UsesLocalReadOnlyState() const
 {
-	// Follows enforce_readonly of the working copy once there is one.
-	return false;
+	return Workspace.bEnforceReadonly;
 }
 
 bool FAVCSSourceControlProvider::UsesChangelists() const
@@ -329,16 +398,49 @@ bool FAVCSSourceControlProvider::AllowsDiffAgainstDepot() const
 
 TOptional<bool> FAVCSSourceControlProvider::IsAtLatestRevision() const
 {
-	return TOptional<bool>();
+	return bConnected ? TOptional<bool>(Workspace.IncomingCount == 0) : TOptional<bool>();
 }
 
 TOptional<int> FAVCSSourceControlProvider::GetNumLocalChanges() const
 {
-	return TOptional<int>();
+	return bConnected ? TOptional<int>(Workspace.ChangeCount) : TOptional<int>();
+}
+
+void FAVCSSourceControlProvider::RefreshWorkspace()
+{
+	if (Refresh.IsValid())
+	{
+		if (!Refresh.IsReady())
+		{
+			return;
+		}
+		const TSharedPtr<FJsonObject> Info = Refresh.Get();
+		Refresh.Reset();
+		if (bConnected && Info.IsValid())
+		{
+			Workspace = FAVCSWorkspaceInfo::FromJson(*Info);
+		}
+	}
+	if (!bConnected || FPlatformTime::Seconds() - LastRefresh < RefreshPeriodSec)
+	{
+		return;
+	}
+	LastRefresh = FPlatformTime::Seconds();
+	Refresh = Async(EAsyncExecution::ThreadPool, [Call = AgentCall, Id = Workspace.Id]()
+	{
+		const TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+		Params->SetStringField(TEXT("workspace_id"), Id);
+		TSharedPtr<FJsonObject> Result;
+		FAVCSError Error;
+		Call(TEXT("workspace.info"), Params, Result, Error);
+		return Result;
+	});
 }
 
 void FAVCSSourceControlProvider::Tick()
 {
+	RefreshWorkspace();
+
 	// One at a time and out of the queue first: a delegate may execute an
 	// operation and so come back here.
 	for (;;)
@@ -356,7 +458,7 @@ void FAVCSSourceControlProvider::Tick()
 
 TSharedRef<SWidget> FAVCSSourceControlProvider::MakeSettingsWidget() const
 {
-	return SNew(SAVCSSourceControlSettings);
+	return SNew(SAVCSSourceControlSettings, const_cast<FAVCSSourceControlProvider&>(*this));
 }
 
 #undef LOCTEXT_NAMESPACE

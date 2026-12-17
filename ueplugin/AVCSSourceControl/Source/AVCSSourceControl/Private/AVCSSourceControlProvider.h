@@ -4,6 +4,8 @@
 #pragma once
 
 #include "AVCSSourceControlCommand.h"
+#include "AVCSSourceControlState.h"
+#include "Async/Future.h"
 #include "ISourceControlProvider.h"
 
 class FAVCSSourceControlProvider : public ISourceControlProvider
@@ -14,7 +16,14 @@ public:
 	/** A factory of the workers of one operation. */
 	void RegisterWorker(const FName& OperationName, const FGetAVCSWorker& Factory);
 	/** Set by the worker of Connect. */
-	void SetConnected(bool bInConnected);
+	void SetConnection(bool bInConnected, const FAVCSWorkspaceInfo& Info, const FString& InAgentVersion, const FText& Error);
+	const FAVCSWorkspaceInfo& GetWorkspace() const { return Workspace; }
+	const FString& GetPluginVersion() const { return PluginVersion; }
+	/** How the workers call the agent; replaced by the tests. */
+	void SetAgentCall(FAVCSCall InCall) { AgentCall = MoveTemp(InCall); }
+	const FAVCSCall& GetAgentCall() const { return AgentCall; }
+	/** The state of the cache, made unknown when there is none. File is absolute and normalized. */
+	FAVCSStateRef GetStateInternal(const FString& File);
 	/** How ops.cancel reaches the agent; replaced by the tests. Runs on a background thread. */
 	void SetCancelSender(TFunction<void(const FString& OpId)> InSender);
 
@@ -65,10 +74,21 @@ private:
 	void Finish(const FAVCSCommandRef& Command);
 	void Cancel(const FAVCSCommandRef& Command);
 
+	void RefreshWorkspace();
+
+	FAVCSWorkspaceInfo Workspace;
+	FString AgentVersion;
+	FString PluginVersion;
+	FText LastError;
+	/** Keys are absolute paths; FString compares them without regard to case. */
+	TMap<FString, FAVCSStateRef> StateCache;
+	TFuture<TSharedPtr<FJsonObject>> Refresh;
+	double LastRefresh = 0.0;
 	/** Game thread only. */
 	TArray<FAVCSCommandRef> Commands;
 	TMap<FName, FGetAVCSWorker> Workers;
 	TFunction<void(const FString&)> CancelSender;
+	FAVCSCall AgentCall;
 	bool bConnected = false;
 	FSourceControlStateChanged OnStateChanged;
 };

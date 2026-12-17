@@ -208,8 +208,10 @@ void* FAVCSAgentClient::OpenPipe() const
 	}
 	for (int32 Attempt = 0; Attempt < 3; ++Attempt)
 	{
+		// Until the agent runs, another process may take the name of its pipe: it must
+		// not act as the user (06 §10). The Go clients (go-winio) connect the same way.
 		const HANDLE Pipe = ::CreateFileW(*Name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-			FILE_FLAG_OVERLAPPED, nullptr);
+			FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr);
 		if (Pipe != INVALID_HANDLE_VALUE)
 		{
 			return Pipe;

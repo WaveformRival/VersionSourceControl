@@ -42,6 +42,8 @@ public:
 	/** Written by the worker thread, read after bExecuteProcessed. */
 	bool bCommandSuccessful = false;
 	FSourceControlResultInfo ResultInfo;
+	/** Its messages stay out of the Message Log: the Connect of the provider itself (06 §3.4). */
+	bool bQuiet = false;
 
 private:
 	mutable FCriticalSection ProgressLock;
@@ -50,3 +52,4 @@ private:
 };
 
 using FAVCSCommandRef = TSharedRef<FAVCSSourceControlCommand, ESPMode::ThreadSafe>;
+using FAVCSCommandPtr = TSharedPtr<FAVCSSourceControlCommand, ESPMode::ThreadSafe>;

@@ -30,6 +30,8 @@ public:
 	FAVCSStateRef GetStateInternal(const FString& File);
 	/** How ops.cancel reaches the agent; replaced by the tests. Runs on a background thread. */
 	void SetCancelSender(TFunction<void(const FString& OpId)> InSender);
+	/** The pause after a failed Connect before the next one in the background; the tests shorten it. */
+	void SetConnectRetryPeriod(double Seconds) { ConnectRetrySec = Seconds; }
 
 	virtual void Init(bool bForceConnection = true) override;
 	virtual void Close() override;
@@ -74,9 +76,24 @@ public:
 	using ISourceControlProvider::RegisterStateBranches;
 
 private:
+	/** An operation that waits for the Connect in the background. */
+	struct FDeferred
+	{
+		FSourceControlOperationRef Operation;
+		TArray<FString> Files;
+		FSourceControlOperationComplete Delegate;
+	};
+
 	ECommandResult::Type Reject(const FSourceControlOperationRef& Operation,
-		const FSourceControlOperationComplete& Delegate, const FText& Error) const;
-	ECommandResult::Type WaitFor(const FAVCSCommandRef& Command);
+		const FSourceControlOperationComplete& Delegate, const FText& Error, bool bLog = true) const;
+	/** With bLeaveOnCancel the user may stop waiting, and the command goes on in the background. */
+	ECommandResult::Type WaitFor(const FAVCSCommandRef& Command, bool bLeaveOnCancel = false);
+	/** The Connect that runs, or a new one in the background; null in the pause after a failure (06 §3.4). */
+	FAVCSCommandPtr ConnectInBackground();
+	bool IsConnecting() const;
+	/** Once no Connect runs, the deferred operations run or fail. */
+	void RunDeferred();
+	FText ConnectionError() const;
 	void Finish(const FAVCSCommandRef& Command);
 	void Cancel(const FAVCSCommandRef& Command);
 
@@ -100,5 +117,10 @@ private:
 	TFunction<void(const FString&)> CancelSender;
 	FAVCSCall AgentCall;
 	bool bConnected = false;
+	/** Game thread only. */
+	TArray<FDeferred> Deferred;
+	/** No Connect in the background before this time. */
+	double NextConnect = 0.0;
+	double ConnectRetrySec = 30.0;
 	FSourceControlStateChanged OnStateChanged;
 };

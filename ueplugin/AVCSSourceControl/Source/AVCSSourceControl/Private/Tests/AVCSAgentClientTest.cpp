@@ -28,6 +28,7 @@ namespace
 			{
 				::ConnectNamedPipe(Pipe, nullptr);
 				const FString Request = ReadFrame();
+				Level = LevelOfClient();
 				for (const FString& Frame : Frames)
 				{
 					const FTCHARToUTF8 Utf8(*Frame, Frame.Len());
@@ -47,6 +48,13 @@ namespace
 			return Done.Get();
 		}
 
+		/** The SECURITY_IMPERSONATION_LEVEL the client has given to the agent; -1 when unknown. */
+		int32 ClientLevel()
+		{
+			Done.Wait();
+			return Level;
+		}
+
 		~FFakeAgent()
 		{
 			Done.Wait();
@@ -62,6 +70,33 @@ namespace
 		}
 
 	private:
+		/** What a server of the pipe could do as its client: the level of its token. */
+		int32 LevelOfClient() const
+		{
+			if (!::ImpersonateNamedPipeClient(Pipe))
+			{
+				return -1;
+			}
+			int32 Result = -1;
+			HANDLE Token = nullptr;
+			if (::OpenThreadToken(::GetCurrentThread(), TOKEN_QUERY, Windows::TRUE, &Token))
+			{
+				SECURITY_IMPERSONATION_LEVEL Value = SecurityAnonymous;
+				DWORD Size = 0;
+				if (::GetTokenInformation(Token, TokenImpersonationLevel, &Value, sizeof(Value), &Size))
+				{
+					Result = static_cast<int32>(Value);
+				}
+				::CloseHandle(Token);
+			}
+			else if (::GetLastError() == ERROR_CANT_OPEN_ANONYMOUS)
+			{
+				Result = static_cast<int32>(SecurityAnonymous);
+			}
+			::RevertToSelf();
+			return Result;
+		}
+
 		bool ReadAll(void* Data, uint32 Size)
 		{
 			uint8* Next = static_cast<uint8*>(Data);
@@ -95,6 +130,8 @@ namespace
 
 		FString Name;
 		HANDLE Pipe;
+		/** Written by the thread of the agent before Done. */
+		int32 Level = -1;
 		TFuture<FString> Done;
 	};
 }
@@ -133,6 +170,22 @@ bool FAVCSClientAnswersTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("code"), Error.Code, FString(TEXT("LOCKED_BY_OTHER")));
 		TestTrue(TEXT("details"), Error.Details.IsValid() && Error.Details->GetStringField(TEXT("owner")) == TEXT("ivan"));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAVCSClientNoImpersonationTest, "AVCS.AgentClient.Protocol.NoImpersonation", AVCS_TEST_FLAGS)
+
+bool FAVCSClientNoImpersonationTest::RunTest(const FString& Parameters)
+{
+	// Until the agent runs, any local process may serve the name of its pipe (06 §10).
+	FFakeAgent Agent({TEXT("{\"id\":\"1\",\"result\":{}}")});
+	TSharedPtr<FJsonObject> Result;
+	FAVCSError Error;
+	TestTrue(TEXT("the call succeeds"),
+		FAVCSAgentClient(Agent.Environment()).Call(TEXT("agent.hello"), MakeShared<FJsonObject>(), Result, Error));
+	const int32 Level = Agent.ClientLevel();
+	AddInfo(FString::Printf(TEXT("the level of the client for the server of the pipe: %d"), Level));
+	TestEqual(TEXT("the server of the pipe gets an anonymous client"), Level, static_cast<int32>(SecurityAnonymous));
 	return true;
 }
 

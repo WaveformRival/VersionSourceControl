@@ -148,6 +148,94 @@ bool FAVCSCommandSyncTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAVCSCommandOfflineTest, "AVCS.Command.Offline", AVCS_TEST_FLAGS)
+
+bool FAVCSCommandOfflineTest::RunTest(const FString& Parameters)
+{
+	// Only the synchronous operation in the pause writes to the Message Log; any
+	// other error there fails the test.
+	AddExpectedError(TEXT("AVCS"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	FAVCSSourceControlProvider Provider;
+	Provider.SetCancelSender([](const FString&) {});
+	const TSharedRef<FFakeScript> Connect = Register(Provider, TEXT("Connect"));
+	const TSharedRef<FFakeScript> Status = Register(Provider, TEXT("UpdateStatus"));
+	TArray<ECommandResult::Type> Results;
+	const FSourceControlOperationComplete Record = FSourceControlOperationComplete::CreateLambda(
+		[&Results](const FSourceControlOperationRef&, ECommandResult::Type In) { Results.Add(In); });
+	const auto Queue = [&Provider, &Record]()
+	{
+		const FSourceControlOperationRef Operation = ISourceControlOperation::Create<FUpdateStatus>();
+		Provider.ISourceControlProvider::Execute(Operation, TArray<FString>{TEXT("../Content/A.uasset")}, EConcurrency::Asynchronous, Record);
+		return Operation;
+	};
+
+	// The editor sends UpdateStatus without looking at IsAvailable: the operations
+	// wait for one Connect in the background, and the editor does not.
+	Connect->bBlock = true;
+	const double Start = FPlatformTime::Seconds();
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Queue();
+	}
+	TestTrue(TEXT("Execute does not wait for the agent"), FPlatformTime::Seconds() - Start < 5.0);
+	TestTrue(TEXT("Connect runs"), TickUntil(Provider, [&Connect]() { return Connect->Executed.load() == 1; }));
+	Provider.Tick();
+	TestEqual(TEXT("the operations wait for it"), Status->Executed.load() + Results.Num(), 0);
+	Connect->bRelease = true;
+	TestTrue(TEXT("they run after it"), TickUntil(Provider, [&Results]() { return Results.Num() == 3; }));
+	TestEqual(TEXT("and succeed"), Results.FilterByPredicate([](ECommandResult::Type In) { return In == ECommandResult::Succeeded; }).Num(), 3);
+	TestEqual(TEXT("one Connect for all"), Connect->Executed.load(), 1);
+	TestTrue(TEXT("connected"), Provider.IsAvailable());
+
+	// A failed Connect fails the operations that wait for it, quietly.
+	Provider.Close();
+	Connect->bBlock = false;
+	Connect->bSucceed = false;
+	Connect->Executed = 0;
+	Status->Executed = 0;
+	Results.Reset();
+	Provider.SetConnectRetryPeriod(0.0);
+	const FSourceControlOperationRef Failed = Queue();
+	TestTrue(TEXT("finished"), TickUntil(Provider, [&Results]() { return Results.Num() == 1; }));
+	TestTrue(TEXT("as failed"), Results.Num() == 1 && Results[0] == ECommandResult::Failed);
+	TestEqual(TEXT("with the error of the connection"), Failed->GetResultInfo().ErrorMessages.Num(), 1);
+	TestEqual(TEXT("not run"), Status->Executed.load(), 0);
+	// After the pause, here of no time, the next operation connects again.
+	Queue();
+	TestTrue(TEXT("again"), TickUntil(Provider, [&Results]() { return Results.Num() == 2; }));
+	TestEqual(TEXT("a second Connect"), Connect->Executed.load(), 2);
+
+	// In the pause the operations fail at once and do not connect.
+	Provider.SetConnectRetryPeriod(600.0);
+	Queue();
+	TestTrue(TEXT("the third Connect fails"), TickUntil(Provider, [&Results]() { return Results.Num() == 3; }));
+	Results.Reset();
+	Queue();
+	TestTrue(TEXT("an asynchronous operation in the pause fails at once"), Results.Num() == 1 && Results[0] == ECommandResult::Failed);
+	TestEqual(TEXT("a synchronous one too"),
+		Provider.ISourceControlProvider::Execute(ISourceControlOperation::Create<FUpdateStatus>()), ECommandResult::Failed);
+	TestEqual(TEXT("no Connect in the pause"), Connect->Executed.load(), 3);
+
+	// An explicit Connect does not wait for the pause.
+	Connect->bSucceed = true;
+	TestEqual(TEXT("an explicit Connect"),
+		Provider.ISourceControlProvider::Execute(ISourceControlOperation::Create<FConnect>()), ECommandResult::Succeeded);
+	TestEqual(TEXT("runs in the pause"), Connect->Executed.load(), 4);
+	TestTrue(TEXT("and connects"), Provider.IsAvailable());
+
+	// Close finishes what waits for the connection.
+	Provider.Close();
+	Connect->bBlock = true;
+	Connect->bRelease = false;
+	Results.Reset();
+	Queue();
+	TestTrue(TEXT("Connect runs again"), TickUntil(Provider, [&Connect]() { return Connect->Executed.load() == 5; }));
+	Provider.Close();
+	TestTrue(TEXT("the waiting operation is failed by Close"), Results.Num() == 1 && Results[0] == ECommandResult::Failed);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAVCSCommandAsyncTest, "AVCS.Command.Asynchronous", AVCS_TEST_FLAGS)
 
 bool FAVCSCommandAsyncTest::RunTest(const FString& Parameters)

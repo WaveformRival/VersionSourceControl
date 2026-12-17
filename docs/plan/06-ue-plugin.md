@@ -131,7 +131,11 @@ public:
 - `Execute(...)`:
   1. Если `!IsEnabled()` или нет фабрики для `Operation->GetName()`, вернуть `ECommandResult::Failed` с записью в лог.
   2. Пути привести к абсолютным: `SourceControlHelpers::AbsoluteFilenames(InFiles)` и `FPaths::NormalizeFilename`.
-  3. Для операций, кроме `Connect`: если нет подключения (`!bConnected`), сначала синхронно выполнить `Connect`. При ошибке — `Failed`.
+  3. Операции, кроме `Connect`, без подключения (`!bConnected`) не подключаются синхронно сами. Редактор всё время шлёт асинхронный `UpdateStatus` (`FSourceControlModule::Tick` не смотрит на `IsAvailable()`), и синхронный `Connect` на каждую операцию вешает редактор, если агент упал или завис.
+     - Подключение идёт в фоне: асинхронная команда `Connect` без делегата, одна на все ждущие операции. Её ошибки не пишутся в Message Log, их текст виден в статусе провайдера (`GetStatusText`).
+     - После неудачного подключения следующее фоновое начинается не раньше чем через 30 секунд. Явный `Connect` (окно входа, кнопка «Повторить подключение», `Init(true)`) выполняется всегда.
+     - Асинхронная операция ждёт фоновый `Connect` в очереди и запускается после него. Если подключиться не удалось, она завершается `Failed` с текстом ошибки подключения и без записи в Message Log. Во время 30-секундной паузы она завершается так же, сразу.
+     - Синхронная операция ждёт фоновый `Connect` в диалоге прогресса с кнопкой отмены. Отмена прекращает ожидание (`Cancelled`), а подключение продолжается в фоне. Если подключиться не удалось или идёт пауза — `Failed`, ошибка пишется в Message Log.
   4. `Synchronous`: `IssueCommand` (в пул), затем цикл ожидания на игровом потоке с `FScopedSourceControlProgress Progress(Text, FSimpleDelegate::CreateLambda(...отмена...))`. Внутри цикла `Tick()`, `Progress.Tick()`, `FPlatformProcess::Sleep(0.01f)`. После завершения — финальный `Tick()`, вернуть `Succeeded` или `Failed`.
   5. `Asynchronous`: поставить в очередь и вернуть `ECommandResult::Succeeded`. Результат придёт через делегат из `Tick()`.
 - `Tick()` (игровой поток): для каждой команды с `bExecuteProcessed`:
@@ -140,7 +144,7 @@ public:
   3. вызвать делегат и удалить команду.
   Затем обработать очередь событий из `FAVCSEventListener` (§8). Раз в 10 секунд в фоне выполнить `workspace.info`, чтобы обновить статусную строку и счётчики.
 - `CanCancelOperation` возвращает `true` для `Sync` и `CheckIn`. `CancelOperation` находит команду и в фоне (`Async(EAsyncExecution::ThreadPool, …)`) вызывает агент `ops.cancel {op_id}`.
-- `Close()`: остановить слушатель событий, отменить и дождаться активных команд (до 5 секунд), очистить кеш, `bConnected = false`.
+- `Close()`: остановить слушатель событий, отменить и дождаться активных команд (до 5 секунд), завершить `Failed` операции, ждущие подключения, очистить кеш, `bConnected = false`.
 
 ## 4. Методы `ISourceControlProvider`
 
@@ -306,7 +310,7 @@ public:
             TFunction<void(const TSharedPtr<FJsonObject>&)> OnProgress = nullptr,
             const std::atomic<bool>* CancelFlag = nullptr, float TimeoutSec = 60.f);
   ```
-  1. `CreateFileW(pipe, GENERIC_READ|GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr)`. При `ERROR_PIPE_BUSY` → `WaitNamedPipeW(pipe, 2000)` и повтор (до 3 раз).
+  1. `CreateFileW(pipe, GENERIC_READ|GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr)`. Флаги SQOS не дают серверу pipe действовать от имени пользователя UE: пока агент не запущен, имя pipe может занять чужой процесс. Go-клиенты (go-winio `DialPipeContext`) подключаются так же. При `ERROR_PIPE_BUSY` → `WaitNamedPipeW(pipe, 2000)` и повтор (до 3 раз).
   2. Запрос `{"id":"1","method":…,"params":…}` сериализуется в condensed JSON (`TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>`) и переводится в UTF-8 (`FTCHARToUTF8`). Записывается кадр `[uint32 LE длина][байты]`.
   3. Чтение кадров: overlapped `ReadFile` и `WaitForSingleObject(Event, 500)` в цикле. В каждой итерации проверяются `CancelFlag` и таймаут. Для длинных операций (`sync.run`, `commit.create`, `changes.revert`, `conflicts.resolve`, `files.export_revision`) общий таймаут не ставится (0), они отменяются через `ops.cancel`.
   4. Кадр с `progress` → `OnProgress`. Кадр с `result` или `error` завершает вызов.

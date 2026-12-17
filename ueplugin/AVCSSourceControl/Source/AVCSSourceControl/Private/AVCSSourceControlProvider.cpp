@@ -123,6 +123,12 @@ void FAVCSSourceControlProvider::Close()
 	Commands.Reset();
 	StateCache.Reset();
 	bConnected = false;
+	NextConnect = 0.0;
+	// The caller of an operation waits for the delegate even when it fails.
+	for (const FDeferred& Waiting : TArray<FDeferred>(MoveTemp(Deferred)))
+	{
+		Reject(Waiting.Operation, Waiting.Delegate, ConnectionError(), false);
+	}
 }
 
 const FName& FAVCSSourceControlProvider::GetName() const
@@ -258,11 +264,30 @@ ECommandResult::Type FAVCSSourceControlProvider::Execute(const FSourceControlOpe
 		FPaths::NormalizeFilename(File);
 	}
 
-	if (Name != ConnectName && !bConnected
-		&& ISourceControlProvider::Execute(ISourceControlOperation::Create<FConnect>(), EConcurrency::Synchronous) != ECommandResult::Succeeded)
+	if (Name != ConnectName && !bConnected)
 	{
-		return Reject(InOperation, InOperationCompleteDelegate,
-			LOCTEXT("NotConnected", "Нет подключения к AVCS"));
+		// The editor sends UpdateStatus all the time without looking at IsAvailable:
+		// a Connect of its own for each would hang it while the agent is down (06 §3.4).
+		const bool bSynchronous = InConcurrency == EConcurrency::Synchronous;
+		const FAVCSCommandPtr Connect = ConnectInBackground();
+		if (!Connect.IsValid())
+		{
+			return Reject(InOperation, InOperationCompleteDelegate, ConnectionError(), bSynchronous);
+		}
+		if (!bSynchronous)
+		{
+			Deferred.Add(FDeferred{InOperation, MoveTemp(Files), InOperationCompleteDelegate});
+			return ECommandResult::Succeeded;
+		}
+		if (WaitFor(Connect.ToSharedRef(), true) == ECommandResult::Cancelled && !bConnected)
+		{
+			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Cancelled);
+			return ECommandResult::Cancelled;
+		}
+		if (!bConnected)
+		{
+			return Reject(InOperation, InOperationCompleteDelegate, ConnectionError());
+		}
 	}
 
 	const FAVCSCommandRef Command = MakeShared<FAVCSSourceControlCommand, ESPMode::ThreadSafe>(InOperation, Factory->Execute());
@@ -285,16 +310,19 @@ ECommandResult::Type FAVCSSourceControlProvider::Execute(const FSourceControlOpe
 }
 
 ECommandResult::Type FAVCSSourceControlProvider::Reject(const FSourceControlOperationRef& Operation,
-	const FSourceControlOperationComplete& Delegate, const FText& Error) const
+	const FSourceControlOperationComplete& Delegate, const FText& Error, bool bLog) const
 {
-	FMessageLog(MessageLogName).Error(Error);
+	if (bLog)
+	{
+		FMessageLog(MessageLogName).Error(Error);
+	}
 	Operation->AddErrorMessge(Error);
 	// The caller of an operation waits for the delegate even when it fails.
 	Delegate.ExecuteIfBound(Operation, ECommandResult::Failed);
 	return ECommandResult::Failed;
 }
 
-ECommandResult::Type FAVCSSourceControlProvider::WaitFor(const FAVCSCommandRef& Command)
+ECommandResult::Type FAVCSSourceControlProvider::WaitFor(const FAVCSCommandRef& Command, bool bLeaveOnCancel)
 {
 	{
 		// FScopedSourceControlProgress cannot change its text, so the progress of
@@ -303,16 +331,23 @@ ECommandResult::Type FAVCSSourceControlProvider::WaitFor(const FAVCSCommandRef& 
 		FScopedSlowTask Progress(0.0f, Text);
 		if (!Text.IsEmpty())
 		{
-			Progress.MakeDialog(CanCancelOperation(Command->Operation));
+			Progress.MakeDialog(bLeaveOnCancel || CanCancelOperation(Command->Operation));
 		}
 		while (Commands.Contains(Command))
 		{
 			Tick();
 			const FText Now = Command->GetProgressText();
 			Progress.EnterProgressFrame(0.0f, Now.IsEmpty() ? Text : Now);
-			if (Progress.ShouldCancel() && !Command->bCancelled && CanCancelOperation(Command->Operation))
+			if (Progress.ShouldCancel())
 			{
-				Cancel(Command);
+				if (bLeaveOnCancel)
+				{
+					return ECommandResult::Cancelled;
+				}
+				if (!Command->bCancelled && CanCancelOperation(Command->Operation))
+				{
+					Cancel(Command);
+				}
 			}
 			FPlatformProcess::Sleep(WaitStepSec);
 		}
@@ -330,19 +365,79 @@ void FAVCSSourceControlProvider::Finish(const FAVCSCommandRef& Command)
 	{
 		OnStateChanged.Broadcast();
 	}
-	FMessageLog Log(MessageLogName);
-	for (const FText& Error : Command->ResultInfo.ErrorMessages)
+	if (Command->Operation->GetName() == ConnectName)
 	{
-		Log.Error(Error);
+		NextConnect = bConnected ? 0.0 : FPlatformTime::Seconds() + ConnectRetrySec;
 	}
-	for (const FText& Info : Command->ResultInfo.InfoMessages)
+	if (!Command->bQuiet)
 	{
-		Log.Info(Info);
+		FMessageLog Log(MessageLogName);
+		for (const FText& Error : Command->ResultInfo.ErrorMessages)
+		{
+			Log.Error(Error);
+		}
+		for (const FText& Info : Command->ResultInfo.InfoMessages)
+		{
+			Log.Info(Info);
+		}
 	}
 	Command->Operation->AppendResultInfo(Command->ResultInfo);
 	const ECommandResult::Type Result = Command->bCommandSuccessful ? ECommandResult::Succeeded
 		: Command->bCancelled ? ECommandResult::Cancelled : ECommandResult::Failed;
 	Command->OperationCompleteDelegate.ExecuteIfBound(Command->Operation, Result);
+}
+
+bool FAVCSSourceControlProvider::IsConnecting() const
+{
+	// Until Tick finishes it: its result is not in the provider before.
+	return Commands.ContainsByPredicate([](const FAVCSCommandRef& Command) { return Command->Operation->GetName() == ConnectName; });
+}
+
+FAVCSCommandPtr FAVCSSourceControlProvider::ConnectInBackground()
+{
+	if (const FAVCSCommandRef* Running = Commands.FindByPredicate(
+		[](const FAVCSCommandRef& Command) { return Command->Operation->GetName() == ConnectName; }))
+	{
+		return *Running;
+	}
+	const FGetAVCSWorker* Factory = Workers.Find(ConnectName);
+	if (Factory == nullptr || FPlatformTime::Seconds() < NextConnect)
+	{
+		return nullptr;
+	}
+	const FAVCSCommandRef Command = MakeShared<FAVCSSourceControlCommand, ESPMode::ThreadSafe>(
+		ISourceControlOperation::Create<FConnect>(), Factory->Execute());
+	Command->Concurrency = EConcurrency::Asynchronous;
+	// Its error is in the status of the provider; once in 30 s in the log would be noise.
+	Command->bQuiet = true;
+	Commands.Add(Command);
+	Command->Start();
+	return Command;
+}
+
+void FAVCSSourceControlProvider::RunDeferred()
+{
+	if (Deferred.IsEmpty() || IsConnecting())
+	{
+		return;
+	}
+	// Out of the member first: a delegate may execute an operation and so come back here.
+	for (FDeferred& Waiting : TArray<FDeferred>(MoveTemp(Deferred)))
+	{
+		if (bConnected)
+		{
+			Execute(Waiting.Operation, nullptr, Waiting.Files, EConcurrency::Asynchronous, Waiting.Delegate);
+		}
+		else
+		{
+			Reject(Waiting.Operation, Waiting.Delegate, ConnectionError(), false);
+		}
+	}
+}
+
+FText FAVCSSourceControlProvider::ConnectionError() const
+{
+	return LastError.IsEmpty() ? LOCTEXT("NotConnected", "Нет подключения к AVCS") : LastError;
 }
 
 void FAVCSSourceControlProvider::Cancel(const FAVCSCommandRef& Command)
@@ -512,12 +607,13 @@ void FAVCSSourceControlProvider::Tick()
 		const int32 Index = Commands.IndexOfByPredicate([](const FAVCSCommandRef& Command) { return Command->bExecuteProcessed.load(); });
 		if (Index == INDEX_NONE)
 		{
-			return;
+			break;
 		}
 		const FAVCSCommandRef Command = Commands[Index];
 		Commands.RemoveAt(Index);
 		Finish(Command);
 	}
+	RunDeferred();
 }
 
 TSharedRef<SWidget> FAVCSSourceControlProvider::MakeSettingsWidget() const

@@ -92,6 +92,9 @@ bool FAVCSConnectStatusTest::RunTest(const FString& Parameters)
 
 	FAVCSSourceControlProvider Provider;
 	AVCSRegisterWorkers(Provider);
+	// Here the operation after a failed Connect connects at once; the pause between
+	// the attempts (06 §3.4) is tested by AVCS.Command.Offline.
+	Provider.SetConnectRetryPeriod(0.0);
 	Provider.SetAgentCall([Agent, Project, Asset](const FString& Method, const TSharedRef<FJsonObject>& Params,
 		TSharedPtr<FJsonObject>& OutResult, FAVCSError& OutError, TFunction<void(const TSharedPtr<FJsonObject>&)>)
 	{
@@ -133,7 +136,10 @@ bool FAVCSConnectStatusTest::RunTest(const FString& Parameters)
 	const FString Text = Provider.GetStatusText().ToString();
 	TestTrue(TEXT("the status names the copy, the branch and the user"),
 		Text.Contains(Project) && Text.Contains(TEXT("main")) && Text.Contains(TEXT("ivan")));
-	TestEqual(TEXT("only the files of the copy are asked"), Agent->Status->GetArrayField(TEXT("paths")).Num(), 1);
+	if (TestTrue(TEXT("the agent is asked"), Agent->Status.IsValid()))
+	{
+		TestEqual(TEXT("only the files of the copy are asked"), Agent->Status->GetArrayField(TEXT("paths")).Num(), 1);
+	}
 	if (TestEqual(TEXT("states"), States.Num(), 2))
 	{
 		TestTrue(TEXT("the asset has its state"), States[0]->CanCheckout());

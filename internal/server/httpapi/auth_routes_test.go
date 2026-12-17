@@ -43,6 +43,7 @@ const clientHeader = "avcs-agent/1.2.0 windows"
 // authEnv is a server with the real authentication on a real database.
 type authEnv struct {
 	ts    *httptest.Server
+	srv   *httpapi.Server
 	clk   *clock.Fake
 	db    *db.DB
 	users *users.Service
@@ -113,7 +114,7 @@ func newAuthEnv(t *testing.T) *authEnv {
 	require.NoError(t, srv.RegisterJobRoutes(adm, cfg))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &authEnv{ts: ts, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, hub: hub, ws: wsSvc, admin: adm, tmpDir: tmpDir}
+	return &authEnv{ts: ts, srv: srv, clk: clk, db: d, users: u, logs: logs, cfg: cfg, repos: rs, objects: objects, chunks: cs, blobs: bs, commits: cm, hub: hub, ws: wsSvc, admin: adm, tmpDir: tmpDir}
 }
 
 func (e *authEnv) seed(t *testing.T, login, password string, admin, mustChange bool) *api.User {

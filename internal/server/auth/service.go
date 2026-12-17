@@ -106,7 +106,7 @@ func (s *Service) Login(ctx context.Context, req api.LoginRequest, ip string) (*
 	now := s.clk.Now()
 	key := attemptKey(LoginKey(req.Login))
 
-	retry, err := s.lockRemaining(ctx, key, ip, now)
+	retry, err := s.startAttempt(ctx, key, ip, now)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (s *Service) Login(ctx context.Context, req api.LoginRequest, ip string) (*
 		if err := s.hasher.VerifyUnknown(ctx, req.Password); err != nil {
 			return nil, err
 		}
-		return nil, s.failed(ctx, key, ip, 0, now)
+		return nil, s.failed(ctx, ip, 0, now)
 	case err != nil:
 		return nil, err
 	}
@@ -130,9 +130,11 @@ func (s *Service) Login(ctx context.Context, req api.LoginRequest, ip string) (*
 		return nil, fmt.Errorf("check the password of user %d: %w", u.ID, err)
 	}
 	if !ok {
-		return nil, s.failed(ctx, key, ip, u.ID, now)
+		return nil, s.failed(ctx, ip, u.ID, now)
 	}
 	if u.Disabled {
+		// The attempt stays a failure: the limit also bounds how often the
+		// answer tells that the password of a disabled account is right.
 		return nil, apierr.NewAccountDisabled()
 	}
 
@@ -147,7 +149,8 @@ func (s *Service) Login(ctx context.Context, req api.LoginRequest, ip string) (*
 			u.ID, HashToken(token), deviceName(req.DeviceName), db.FormatTime(now), db.FormatTime(now), db.FormatTime(expires)); err != nil {
 			return fmt.Errorf("store a token: %w", err)
 		}
-		// A right password ends the series of failures of this login.
+		// A right password ends the series of failures of this login, the
+		// record of this attempt included.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM login_attempts WHERE login_key = ? AND success = 0`, key); err != nil {
 			return fmt.Errorf("clear the failed attempts: %w", err)
 		}
@@ -168,18 +171,36 @@ func deviceName(s string) string {
 	return s
 }
 
-// failed records a failed attempt and returns the answer to give. userID is
-// the account that was tried, 0 for an unknown login. The audit record never
-// carries the login text: people sometimes type a password into that field.
-func (s *Service) failed(ctx context.Context, key, ip string, userID int64, now time.Time) error {
+// startAttempt checks the limit of attempts and, when it allows one, records
+// the attempt as a failure; a right password deletes the record. The check and
+// the record are one write transaction, so that parallel requests cannot all
+// pass the check before any of them is recorded (03 §4). It returns how long
+// the login or the address stays locked, or 0.
+func (s *Service) startAttempt(ctx context.Context, key, ip string, now time.Time) (time.Duration, error) {
+	var retry time.Duration
 	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		if retry, err = s.lockRemaining(ctx, tx, key, ip, now); err != nil || retry > 0 {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO login_attempts (login_key, ip, success, at) VALUES (?, ?, 0, ?)`, key, ip, db.FormatTime(now)); err != nil {
-			return fmt.Errorf("record a failed attempt: %w", err)
+			return fmt.Errorf("record a login attempt: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM login_attempts WHERE at < ?`, db.FormatTime(now.Add(-attemptsKeep))); err != nil {
 			return fmt.Errorf("prune the attempts: %w", err)
 		}
+		return nil
+	})
+	return retry, err
+}
+
+// failed audits a failed attempt (startAttempt has recorded it) and returns
+// the answer to give. userID is the account that was tried, 0 for an unknown
+// login. The audit record never carries the login text: people sometimes type
+// a password into that field.
+func (s *Service) failed(ctx context.Context, ip string, userID int64, now time.Time) error {
+	err := s.db.WriteTx(ctx, func(tx *sql.Tx) error {
 		entry := audit.Entry{UserID: userID, Action: audit.UserLoginFailed}
 		if userID != 0 {
 			entry.Target = audit.UserTarget(userID)
@@ -197,13 +218,13 @@ func (s *Service) failed(ctx context.Context, key, ip string, userID int64, now 
 // A lock is made by the limit of failures within the lockout time; it lasts
 // the lockout time after the last failure (03 §4). Attempts that the lock
 // refuses are not recorded, so they do not extend it.
-func (s *Service) lockRemaining(ctx context.Context, key, ip string, now time.Time) (time.Duration, error) {
-	byLogin, err := s.lockOf(ctx, `SELECT at FROM login_attempts WHERE login_key = ? AND success = 0 ORDER BY id DESC LIMIT ?`,
+func (s *Service) lockRemaining(ctx context.Context, tx *sql.Tx, key, ip string, now time.Time) (time.Duration, error) {
+	byLogin, err := s.lockOf(ctx, tx, `SELECT at FROM login_attempts WHERE login_key = ? AND success = 0 ORDER BY id DESC LIMIT ?`,
 		key, s.cfg.Security.LoginMaxFailures, now)
 	if err != nil {
 		return 0, err
 	}
-	byIP, err := s.lockOf(ctx, `SELECT at FROM login_attempts WHERE ip = ? AND success = 0 ORDER BY id DESC LIMIT ?`,
+	byIP, err := s.lockOf(ctx, tx, `SELECT at FROM login_attempts WHERE ip = ? AND success = 0 ORDER BY id DESC LIMIT ?`,
 		ip, s.cfg.Security.LoginMaxFailuresPerIP, now)
 	if err != nil {
 		return 0, err
@@ -211,11 +232,11 @@ func (s *Service) lockRemaining(ctx context.Context, key, ip string, now time.Ti
 	return max(byLogin, byIP), nil
 }
 
-func (s *Service) lockOf(ctx context.Context, query, arg string, limit int, now time.Time) (time.Duration, error) {
+func (s *Service) lockOf(ctx context.Context, tx *sql.Tx, query, arg string, limit int, now time.Time) (time.Duration, error) {
 	if limit <= 0 {
 		return 0, nil
 	}
-	rows, err := s.db.Read(ctx).QueryContext(ctx, query, arg, limit)
+	rows, err := tx.QueryContext(ctx, query, arg, limit)
 	if err != nil {
 		return 0, fmt.Errorf("read the failed attempts: %w", err)
 	}

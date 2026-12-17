@@ -36,6 +36,7 @@ type Sub struct {
 	done     chan struct{}
 	once     sync.Once
 	overflow atomic.Bool
+	stale    atomic.Bool
 }
 
 // C delivers the events in the order of their ids.
@@ -46,6 +47,12 @@ func (s *Sub) Done() <-chan struct{} { return s.done }
 
 // Overflowed tells that the subscriber was dropped because it did not keep up.
 func (s *Sub) Overflowed() bool { return s.overflow.Load() }
+
+// Stale tells that the subscriber was dropped because its user was disabled or
+// gained or lost the administrator flag: the subject no longer fits, and the
+// client must connect (and be authenticated) again. The events queued before
+// that are still in C.
+func (s *Sub) Stale() bool { return s.stale.Load() }
 
 func (s *Sub) stop() { s.once.Do(func() { close(s.done) }) }
 
@@ -333,7 +340,45 @@ func (h *Hub) pump(ctx context.Context) error {
 					h.Unsubscribe(s)
 				}
 			}
+			if it.typ == api.EventUserUpdated && !it.repoID.Valid {
+				// After the event itself: the user still learns of the change.
+				if err := h.dropStale(ctx, subs, it); err != nil {
+					return err
+				}
+			}
 			h.last = it.id
 		}
 	}
+}
+
+// dropStale ends the subscriptions of the user of a user.updated event whose
+// subject no longer fits: the user is disabled or gone, or the administrator
+// flag changed (03 §14). The later events do not reach them.
+func (h *Hub) dropStale(ctx context.Context, subs []*Sub, it stored) error {
+	var d api.UserUpdatedData
+	if err := json.Unmarshal([]byte(it.data), &d); err != nil {
+		return fmt.Errorf("decode event %d: %w", it.id, err)
+	}
+	var mine []*Sub
+	for _, s := range subs {
+		if s.subj.UserID == d.UserID {
+			mine = append(mine, s)
+		}
+	}
+	if len(mine) == 0 {
+		return nil
+	}
+	var admin, disabled int
+	err := h.db.Read(ctx).QueryRowContext(ctx, `SELECT is_admin, disabled FROM users WHERE id = ?`, d.UserID).Scan(&admin, &disabled)
+	gone := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !gone {
+		return fmt.Errorf("read user %d: %w", d.UserID, err)
+	}
+	for _, s := range mine {
+		if gone || disabled == 1 || s.subj.IsAdmin != (admin == 1) {
+			s.stale.Store(true)
+			h.Unsubscribe(s)
+		}
+	}
+	return nil
 }

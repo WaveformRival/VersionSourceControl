@@ -79,6 +79,9 @@ type Server struct {
 	mux      *http.ServeMux
 	handler  http.Handler
 	draining atomic.Bool
+	// pingEvery is how often an events connection is pinged and its token
+	// checked again (03 §14), in nanoseconds; tests shorten it.
+	pingEvery atomic.Int64
 }
 
 // New creates the server with the built-in routes /healthz and /api/v1/server/info.
@@ -98,6 +101,7 @@ func New(d Deps) (*Server, error) {
 		d.Auth = denyAll{}
 	}
 	s := &Server{d: d, mux: http.NewServeMux()}
+	s.pingEvery.Store(int64(pingEvery))
 	s.handler = s.recoverMiddleware(s.requestIDMiddleware(s.loggingMiddleware(s.drainingMiddleware(s.mux))))
 
 	if err := s.Handle("GET "+healthPath, Opts{Public: true, SkipVersionCheck: true}, s.health); err != nil {

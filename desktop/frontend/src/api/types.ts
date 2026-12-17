@@ -131,6 +131,62 @@ export interface ServerSideEvent {
   data: unknown
 }
 
+// Administration (03 §12).
+
+export interface Member {
+  user: UserShort
+  role: Role
+}
+
+export type JobKind = 'gc' | 'fsck' | 'backup'
+export type JobStatus = 'running' | 'succeeded' | 'failed'
+
+export interface Job {
+  id: number
+  kind: JobKind
+  status: JobStatus
+  started_by: UserShort | null
+  started_at: string
+  finished_at: string | null
+  result: Record<string, unknown>
+}
+
+export interface AdminRepoStatus {
+  name: string
+  commit_count: number
+  storage_bytes: number
+  locks: number
+}
+
+export interface AdminStatus {
+  version: string
+  uptime_sec: number
+  data_dir: string
+  db_size_bytes: number
+  objects_bytes: number
+  disk_free_bytes: number
+  disk_total_bytes: number
+  users: number
+  repos: AdminRepoStatus[]
+  jobs_running: Job[]
+  backup_enabled: boolean
+}
+
+export interface AuditEntry {
+  id: number
+  user: UserShort | null
+  action: string
+  target: string
+  details: Record<string, unknown>
+  ip: string
+  created_at: string
+}
+
+export interface AuditResponse {
+  entries: AuditEntry[]
+  next_before: number | null
+}
+
 // Status and changes.
 
 export interface ConflictInfo {

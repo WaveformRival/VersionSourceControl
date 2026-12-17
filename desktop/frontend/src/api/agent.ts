@@ -20,8 +20,9 @@ export async function serverCall<T>(
   method: string,
   path: string,
   body?: object,
+  query?: Record<string, string>,
 ): Promise<T> {
-  const params = { server_url: serverUrl, method, path, body }
+  const params = { server_url: serverUrl, method, path, body, query }
   const result = await call<ServerCallResult>('server.call', params)
   if (result.status >= 200 && result.status < 300) return result.body as T
   throw toServerError(result)

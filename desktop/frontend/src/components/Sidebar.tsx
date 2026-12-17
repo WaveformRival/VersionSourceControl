@@ -1,6 +1,7 @@
 import { Gamepad2, Plus, Settings, Shield } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { useAdminServers } from '../admin/hooks'
 import { errorText, toAgentError } from '../api/errors'
 import { useServers, useWorkspaces } from '../api/hooks'
 import type { WorkspaceInfo } from '../api/types'
@@ -66,8 +67,7 @@ export function Sidebar() {
   const servers = useServers()
   const list = workspaces.data?.workspaces ?? []
   const server = servers.data?.servers.find((s) => s.user) ?? servers.data?.servers[0]
-  // Maintainers see the administration too; that needs the roles of repos.list (T4.10).
-  const isAdmin = servers.data?.servers.some((s) => s.user?.is_admin) ?? false
+  const isAdmin = useAdminServers().length > 0
   // The first copy is shown while none is chosen.
   const shown = route.page === 'workspace' ? (route.id ?? list[0]?.id) : undefined
 

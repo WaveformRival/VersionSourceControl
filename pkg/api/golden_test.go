@@ -233,7 +233,7 @@ func TestGoldenLocks(t *testing.T) {
 func TestGoldenAdmin(t *testing.T) {
 	golden[api.AdminStatus](t, `{"version":"1.0.0","uptime_sec":5,"data_dir":"D:\\avcs","db_size_bytes":1,
 		"objects_bytes":2,"disk_free_bytes":3,"disk_total_bytes":4,"users":2,
-		"repos":[{"name":"villa","commit_count":124,"storage_bytes":9,"locks":1}],"jobs_running":[]}`)
+		"repos":[{"name":"villa","commit_count":124,"storage_bytes":9,"locks":1}],"jobs_running":[],"backup_enabled":true}`)
 	golden[api.AuditResponse](t, `{"entries":[{"id":1,"user":{"id":3,"login":"ivan","display_name":"Иван Петров"},
 		"action":"lock.force_release","target":"villa:A","details":{"k":"v"},"ip":"10.0.0.1",
 		"created_at":"2026-12-15T10:00:00Z"},

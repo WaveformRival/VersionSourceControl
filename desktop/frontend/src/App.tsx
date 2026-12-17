@@ -11,6 +11,7 @@ import { OperationsPanel } from './components/OperationsPanel'
 import { Sidebar } from './components/Sidebar'
 import { Button } from './components/ui/button'
 import { AddWorkspace } from './pages/AddWorkspace'
+import { Admin } from './pages/Admin'
 import { Stub } from './pages/Stub'
 import { Workspace } from './pages/Workspace'
 import { useRouter } from './router'
@@ -44,6 +45,7 @@ function Page() {
   if (route.page === 'workspace')
     return <Workspace id={route.id} tab={route.tab} path={route.path} />
   if (route.page === 'onboarding') return <AddWorkspace />
+  if (route.page === 'admin') return <Admin />
   return <Stub title={t(`pages.${route.page}`)} />
 }
 

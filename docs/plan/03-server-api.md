@@ -309,7 +309,7 @@
 
 | Метод | Путь | Ответ |
 |---|---|---|
-| GET | `/api/v1/admin/status` | `{version, uptime_sec, data_dir, db_size_bytes, objects_bytes, disk_free_bytes, disk_total_bytes, users, repos:[{name, commit_count, storage_bytes, locks}], jobs_running:[Job]}` |
+| GET | `/api/v1/admin/status` | `{version, uptime_sec, data_dir, db_size_bytes, objects_bytes, disk_free_bytes, disk_total_bytes, users, repos:[{name, commit_count, storage_bytes, locks}], jobs_running:[Job], backup_enabled}` (`backup_enabled` — задан ли `backup.dest`) |
 | GET | `/api/v1/admin/audit?before=&limit=100` | `{ "entries": [{id, user: UserShort?, action, target, details, ip, created_at}], "next_before": … }` |
 | POST | `/api/v1/admin/jobs` | `{kind: "gc"|"fsck"|"backup"}` → `202 Job` (`backup` возможен, только если задан `backup.dest`) |
 | GET | `/api/v1/admin/jobs?limit=20` | `{ "jobs": [Job] }` |

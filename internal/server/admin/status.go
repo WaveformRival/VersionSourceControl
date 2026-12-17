@@ -16,6 +16,8 @@ func (s *Service) Status(ctx context.Context) (*api.AdminStatus, error) {
 		Version:   s.version,
 		UptimeSec: int64(s.clk.Now().Sub(s.started).Seconds()),
 		DataDir:   s.cfg.Storage.DataDir,
+
+		BackupEnabled: s.cfg.Backup.Dest != "",
 	}
 	// The database with its log: the files that grow with it.
 	for _, suffix := range []string{"", "-wal"} {

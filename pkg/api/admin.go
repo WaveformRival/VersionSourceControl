@@ -22,6 +22,7 @@ type AdminStatus struct {
 	Users          int64                 `json:"users"`
 	Repos          List[AdminRepoStatus] `json:"repos"`
 	JobsRunning    List[Job]             `json:"jobs_running"`
+	BackupEnabled  bool                  `json:"backup_enabled"` // backup.dest is set
 }
 
 // AuditEntry is a record of the audit log. User is null for actions without a user.

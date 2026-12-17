@@ -279,6 +279,7 @@ func TestAdminStatus(t *testing.T) {
 	require.Equal(t, int64(6), st.Users) // root, reader, writer, maint, stranger, spare
 	require.Positive(t, st.ObjectsBytes)
 	require.Positive(t, st.DiskTotalBytes)
+	require.Equal(t, e.cfg.Backup.Dest != "", st.BackupEnabled)
 	require.Positive(t, st.DiskFreeBytes)
 	require.Len(t, st.Repos, 2)
 	require.Equal(t, "other", st.Repos[0].Name)

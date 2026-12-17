@@ -26,3 +26,6 @@ coverage.out
 # Local tool settings
 .claude/settings.local.json
 .task/
+
+# Written by RunUAT BuildPlugin into the source of the plugin
+ueplugin/*/Config/FilterPlugin.ini

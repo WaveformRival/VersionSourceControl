@@ -61,3 +61,12 @@ task test:integration   # интеграционные тесты (только 
 ```
 
 Перед завершением любой задачи плана должны проходить `task fmt`, `task lint` и `task test`.
+
+## Лицензия
+
+© AVCS
+
+- Плагин Unreal Engine в каталоге [`ueplugin/AVCSSourceControl/`](ueplugin/AVCSSourceControl/) распространяется по [лицензии MIT](ueplugin/AVCSSourceControl/LICENSE.txt).
+- Остальной код AVCS, включая сервер, агент и десктоп-клиент, распространяется по [GNU General Public License версии 3](LICENSE.txt) (`GPL-3.0-only`).
+
+Сторонние компоненты сохраняют собственные лицензии. При сборке установщика их перечень записывается в `ThirdPartyNotices.txt`.

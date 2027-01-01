@@ -33,6 +33,7 @@ $package = Join-Path $root "dist\ueplugin\UE_$UE\AVCSSourceControl"
 
 & $uat BuildPlugin "-Plugin=$plugin" "-Package=$package" -TargetPlatforms=Win64
 if ($LASTEXITCODE -ne 0) { throw "BuildPlugin failed with code $LASTEXITCODE" }
+Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $plugin) 'LICENSE.txt') -Destination (Join-Path $package 'LICENSE.txt')
 
 # VersionName is the version of the product; a development build keeps the one of
 # the source.

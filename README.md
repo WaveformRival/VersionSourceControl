@@ -1,72 +1,66 @@
-# AVCS — ArchViz Version Control System
+# AVCS · ArchViz Version Control System
 
-Централизованная система контроля версий для студий архитектурной визуализации на Unreal Engine. Состоит из сервера (`avcs-server`), фонового агента (`avcs-agent`), десктоп-клиента (`avcs-desktop`) и плагина Revision Control для UE (`AVCSSourceControl`).
+**Self-hosted version control for Unreal Engine teams working with large binary assets.**
 
-Все требования лежат в [`docs/plan/`](docs/plan/00-overview.md). Правила работы ИИ-разработчика — в [`CLAUDE.md`](CLAUDE.md). Ход выполнения — в [`docs/plan/PROGRESS.md`](docs/plan/PROGRESS.md).
+[Get started](docs/getting-started.md) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Русский](README.ru.md)
 
-## Требования к окружению
+When two artists edit the same Unreal map, merging their work can mean rebuilding part of the scene by hand. AVCS lets an artist check out the map in Unreal Editor, see who holds each lock, and submit related assets together. The studio runs the server and keeps the project history on its own storage.
 
-Подробности и обоснование — в [`docs/plan/01-architecture.md`](docs/plan/01-architecture.md) §4.1. Точные версии, с которыми ведётся разработка, записаны в [`docs/plan/DECISIONS.md`](docs/plan/DECISIONS.md).
+![AVCS Desktop Changes tab with seven staircase and material files selected and a lighting asset left out](docs/images/changes.png)
 
-| Инструмент | Версия | Нужен для |
-|---|---|---|
-| Go | 1.27.x | сервер, агент, backend Desktop, `avcs-dev` |
-| Task (go-task) | v3 | `Taskfile.yml` — единая точка сборки и тестов |
-| golangci-lint | v2 | линтер |
-| Git | любая актуальная | система контроля версий репозитория |
-| Node.js | LTS ≥ 24 | сборка фронтенда Desktop (фаза 4) |
-| Wails CLI (`wails3`) | та же версия, что модуль `github.com/wailsapp/wails/v3` | Desktop (фаза 4) |
-| Visual Studio 2022 | 17.x, нагрузка «Разработка игр на C++» | плагин UE (фаза 5) |
-| Unreal Engine | 5.5, 5.6, 5.7, 5.8 (Launcher-сборки) | плагин UE (фаза 5) |
-| Inno Setup | 6.x | установщик клиента (фаза 7) |
-| Docker | любая актуальная | образ сервера (опционально) |
+*AVCS Desktop with sample data. Seven files go into the staircase update. The lighting study stays local.*
 
-Сборка ведётся без CGO (`CGO_ENABLED=0`). Агент, Desktop и плагин работают только в Windows 10/11 x64; сервер — в Windows Server 2019+ или Linux x64.
+## A day in the editor
 
-Установка инструментов на Windows одной командой:
+1. **Get the latest files.** Open the working copy in AVCS Desktop and review the Incoming tab before syncing.
+2. **Check out an asset.** In Unreal Editor, choose **Revision Control → Check Out**. Teammates can see who holds the lock before starting overlapping work.
+3. **Submit a change.** Choose **Submit Content** in the editor or select files in Desktop and click **Send**. Keep the locks if you plan to continue editing.
+4. **Review history.** Look up a file to see who changed it, when, and which other files went into the same commit.
+
+<details>
+<summary>See how the team tracks locks in AVCS Desktop</summary>
+
+![Locks tab showing asset paths, owners, workstations, branches and comments](docs/images/locks.png)
+
+*Sample workspace. Mia can release her own locks and see that Alex is working on the terrace.*
+
+</details>
+
+## How the pieces fit together
+
+The desktop client and the editor plugin share one local agent. It watches the working copy and splits files into chunks so the server can reuse data it already has across revisions.
+
+| Component | Responsibility | Platform |
+| --- | --- | --- |
+| [Server](cmd/avcs-server) | Stores revisions and chunks, manages access and file locks | Linux x64 or Windows Server 2019+ x64 |
+| [Agent](internal/agent) | Tracks local changes and transfers files | Windows 10/11 x64 |
+| [Desktop](desktop) | Manages working copies, commits, history and administration | Windows 10/11 x64 |
+| [Editor plugin](ueplugin/AVCSSourceControl) | Connects Unreal Editor's Revision Control menu to the agent | Unreal Engine on Windows |
+
+**Development status** · AVCS is in pre-release testing. The team has built the plugin for UE 5.5–5.7. UE 5.8 verification, multi-machine acceptance tests and the 48-hour soak test are still pending. Use a copy of your project for evaluation.
+
+## Build from source
+
+For a first build on Windows, install Git, Go 1.27.x and Task v3. Run these commands in PowerShell.
 
 ```powershell
-winget install --id GoLang.Go -e
-winget install --id Git.Git -e
-winget install --id Task.Task -e
-winget install --id GolangCI.golangci-lint -e
-```
-
-## Сборка
-
-Всё выполняется через `Taskfile.yml`. Результаты сборки попадают в `dist/`.
-
-```powershell
-task build:server    # dist/avcs-server.exe и dist/avcs-server-linux-amd64
-task build:agent     # dist/avcs-agent.exe (без окна консоли)
-task build:dev       # dist/avcs-dev.exe
-```
-
-Версия продукта подставляется через `-ldflags`; по умолчанию `0.0.0-dev`. Свою версию можно передать так:
-
-```powershell
-task build:server VER=1.0.0
+git clone https://github.com/WaveformRival/VersionSourceControl.git
+cd VersionSourceControl
+task build:server
 .\dist\avcs-server.exe version
+task build:agent
 ```
 
-Задачи Desktop, плагина и установщика (`desktop:*`, `plugin:build`, `installer`) пока не реализованы: они печатают `not implemented yet` и завершаются с кодом 1.
+The server task builds Windows and Linux x64 binaries in `dist/`. A development build reports `avcs-server 0.0.0-dev`. The agent runs in the background and has no console window.
 
-## Тесты и проверки
+See the [setup guide](docs/getting-started.md) for the desktop client, editor plugin and a two-user test. The [contributor guide](CONTRIBUTING.md) covers tests and pull requests.
 
-```powershell
-task fmt                # gofmt, goimports (и prettier для фронтенда, когда он появится)
-task lint               # golangci-lint (и eslint, tsc для фронтенда)
-task test               # юнит-тесты: go test ./...
-task test:integration   # интеграционные тесты (только Windows)
-```
+## Documentation
 
-Перед завершением любой задачи плана должны проходить `task fmt`, `task lint` и `task test`.
+- [Getting started](docs/getting-started.md) · Build the client and try a checkout with a teammate.
+- [User guide](docs/user/user-guide.md) and [server administration](docs/user/admin-guide.md) · Detailed instructions in Russian.
+- [Architecture](docs/plan/01-architecture.md), [engineering decisions](docs/plan/DECISIONS.md) and [test results](docs/plan/PROGRESS.md) · Engineering notes in Russian.
 
-## Лицензия
+## Licensing
 
-© AVCS
-
-- Плагин Unreal Engine в каталоге [`ueplugin/AVCSSourceControl/`](ueplugin/AVCSSourceControl/) распространяется по [лицензии MIT](ueplugin/AVCSSourceControl/LICENSE.txt).
-- Остальной код AVCS, включая сервер, агент и десктоп-клиент, распространяется по [GNU General Public License версии 3](LICENSE.txt) (`GPL-3.0-only`).
-
-Сторонние компоненты сохраняют собственные лицензии. При сборке установщика их перечень записывается в `ThirdPartyNotices.txt`.
+Copyright © AVCS. The [Unreal Editor plugin](ueplugin/AVCSSourceControl/LICENSE.txt) uses the MIT license. The rest of the AVCS code uses [GNU GPL version 3 only](LICENSE.txt) (`GPL-3.0-only`). Third-party components retain their own licenses. The client installer includes `ThirdPartyNotices.txt`.
